@@ -16,6 +16,10 @@ import { validateExtractedGeometry } from './validate';
 
 const categoriesEl = document.getElementById('categories') as HTMLDivElement;
 const resultsEl = document.getElementById('results') as HTMLDivElement;
+const categoriesWrap = document.getElementById('categories-wrap') as HTMLDivElement;
+const resultsWrap = document.getElementById('results-wrap') as HTMLDivElement;
+const categoriesThumb = document.getElementById('categories-thumb') as HTMLDivElement;
+const resultsThumb = document.getElementById('results-thumb') as HTMLDivElement;
 const generateButton = document.getElementById('generate') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel') as HTMLButtonElement;
 const selectAllButton = document.getElementById('select-all') as HTMLButtonElement;
@@ -33,7 +37,6 @@ const modeSearchButton = document.getElementById('mode-search') as HTMLButtonEle
 const progressEl = document.getElementById('progress') as HTMLDivElement;
 const progressBar = document.getElementById('progress-bar') as HTMLDivElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
-const summaryEl = document.getElementById('summary') as HTMLDivElement;
 
 type UiState = 'idle' | 'generating';
 type Mode = 'categories' | 'search';
@@ -53,6 +56,8 @@ let categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
 let tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
 let counts = countByCategory(categoryIndex);
 
+bindOverlayScroll(categoriesEl, categoriesThumb);
+bindOverlayScroll(resultsEl, resultsThumb);
 renderMode();
 setUiState('idle');
 post({ type: 'ready' });
@@ -301,10 +306,10 @@ function renderMode(): void {
   modeCategoriesButton.setAttribute('aria-selected', searchMode ? 'false' : 'true');
   modeSearchButton.setAttribute('aria-selected', searchMode ? 'true' : 'false');
   categoryHead.hidden = searchMode;
-  categoriesEl.hidden = searchMode;
+  categoriesWrap.hidden = searchMode;
   searchWrap.hidden = !searchMode;
   searchHead.hidden = !searchMode;
-  resultsEl.hidden = !searchMode;
+  resultsWrap.hidden = !searchMode;
   updateSearchClear();
   renderCategories();
   renderSearchResults();
@@ -332,6 +337,7 @@ function renderCategories(): void {
     );
   }
   categoriesEl.scrollTop = scrollTop;
+  updateOverlayScroll(categoriesEl, categoriesThumb);
 }
 
 function renderSearchResults(): void {
@@ -341,6 +347,7 @@ function renderSearchResults(): void {
   if (!query) {
     searchTitle.textContent = 'Results';
     resultsEl.appendChild(emptyState('Find an icon', 'Try home'));
+    updateOverlayScroll(resultsEl, resultsThumb);
     return;
   }
 
@@ -351,6 +358,7 @@ function renderSearchResults(): void {
     ranked.length === 0 ? 'No results' : truncated ? `${SEARCH_LIMIT}+ results` : `${ranked.length} results`;
   if (matches.length === 0) {
     resultsEl.appendChild(emptyState('No icons found', 'Try another name'));
+    updateOverlayScroll(resultsEl, resultsThumb);
     return;
   }
 
@@ -372,6 +380,7 @@ function renderSearchResults(): void {
     );
   }
   resultsEl.scrollTop = scrollTop;
+  updateOverlayScroll(resultsEl, resultsThumb);
 }
 
 function createCheckRow(options: {
@@ -470,12 +479,21 @@ function isSelectedForGeneration(name: string): boolean {
   return selected.has(categoryIndex.get(name) ?? 'UI actions');
 }
 
+function generateLabel(count: number): string {
+  if (count <= 0) {
+    return 'Generate';
+  }
+  if (count === 1) {
+    return 'Generate 1 icon';
+  }
+  return `Generate ${count} icons`;
+}
+
 function updateSummary(): void {
   const icons = selectedIconCount();
-  summaryEl.textContent = icons === 1 ? '1 icon' : `${icons} icons`;
   if (!busy) {
     generateButton.disabled = icons === 0;
-    generateButton.textContent = 'Generate';
+    generateButton.textContent = generateLabel(icons);
   }
 }
 
@@ -623,7 +641,7 @@ function setUiState(state: UiState): void {
   generateButton.disabled = generating || selectedIconCount() === 0;
   generateButton.innerHTML = generating
     ? '<span class="spinner" aria-hidden="true"></span>Generating…'
-    : 'Generate';
+    : generateLabel(selectedIconCount());
   if (state !== 'generating') {
     progressBar.style.width = '0';
   }
@@ -687,6 +705,28 @@ function escapeHtml(value: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function bindOverlayScroll(list: HTMLElement, thumb: HTMLElement): void {
+  const update = () => updateOverlayScroll(list, thumb);
+  list.addEventListener('scroll', update, { passive: true });
+  new ResizeObserver(update).observe(list);
+}
+
+function updateOverlayScroll(list: HTMLElement, thumb: HTMLElement): void {
+  const overflow = list.scrollHeight - list.clientHeight;
+  if (overflow <= 1) {
+    thumb.hidden = true;
+    return;
+  }
+
+  thumb.hidden = false;
+  const track = Math.max(list.clientHeight - 12, 0);
+  const thumbHeight = Math.max(24, Math.round((list.clientHeight / list.scrollHeight) * track));
+  const maxTop = Math.max(track - thumbHeight, 0);
+  const top = (list.scrollTop / overflow) * maxTop;
+  thumb.style.height = `${thumbHeight}px`;
+  thumb.style.transform = `translateY(${top}px)`;
 }
 
 function post(message: UiToPluginMessage): void {

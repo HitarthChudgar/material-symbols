@@ -4,22 +4,25 @@
     <meta charset="utf-8" />
     <style>
       :root {
-        --radius: 5px;
+        --radius-sm: 8px;
+        --radius-md: 11px;
         --ease-out: cubic-bezier(0.2, 0, 0, 1);
         --brand: var(--figma-color-bg-brand, #0c8ce9);
         --brand-hover: var(--figma-color-bg-brand-hover, #0a7ad4);
+        --brand-pressed: var(--figma-color-bg-brand-pressed, #0070cc);
         --text-onbrand: var(--figma-color-text-onbrand, #ffffff);
         --text: var(--figma-color-text, #1e1e1e);
         --text-secondary: var(--figma-color-text-secondary, #6b6b6b);
-        --text-tertiary: var(--figma-color-text-tertiary, #b3b3b3);
+        --text-tertiary: var(--figma-color-text-tertiary, #9b9b9b);
         --text-danger: var(--figma-color-text-danger, #f24822);
         --text-success: var(--figma-color-text-success, #14ae5c);
         --bg: var(--figma-color-bg, #ffffff);
         --bg-secondary: var(--figma-color-bg-secondary, #f5f5f5);
-        --bg-hover: var(--figma-color-bg-hover, #f5f5f5);
+        --bg-hover: var(--figma-color-bg-hover, #ececec);
+        --bg-pressed: var(--figma-color-bg-pressed, #e5e5e5);
         --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
         --bg-tertiary: var(--figma-color-bg-tertiary, #e6e6e6);
-        --border: var(--figma-color-border, #e6e6e6);
+        --border: var(--figma-color-border, #e5e5e5);
         --icon: var(--figma-color-icon, #1e1e1e);
       }
 
@@ -61,23 +64,25 @@
 
       .mode {
         display: flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: var(--radius);
+        align-items: stretch;
+        overflow: hidden;
+        border-radius: 10px;
         background: var(--bg-secondary);
       }
 
       .mode button {
         flex: 1 1 0;
-        min-height: 24px;
+        min-height: 30px;
         padding: 0 8px;
-        color: var(--text-secondary);
+        border-radius: 10px;
+        color: var(--text-tertiary);
+        font-weight: 500;
       }
 
       .mode button[aria-selected="true"] {
         background: var(--bg);
         color: var(--text);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+        box-shadow: inset 0 0 0 1px var(--border);
       }
 
       .search-wrap {
@@ -87,9 +92,9 @@
       .search {
         width: 100%;
         min-height: 32px;
-        padding: 0 28px 0 8px;
+        padding: 0 28px 0 10px;
         border: 0;
-        border-radius: var(--radius);
+        border-radius: var(--radius-sm);
         background: var(--bg-secondary);
         color: var(--text);
         font: inherit;
@@ -148,7 +153,7 @@
         width: 32px;
         height: 32px;
         margin-bottom: 4px;
-        border-radius: 8px;
+        border-radius: var(--radius-md);
         background: var(--bg);
         color: var(--text-secondary);
         box-shadow: inset 0 0 0 1px var(--border);
@@ -178,6 +183,25 @@
         color: var(--text-secondary);
       }
 
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--brand) 12%, var(--bg));
+        color: var(--brand);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 18px;
+        white-space: nowrap;
+      }
+
+      .badge-filled {
+        background: var(--brand);
+        color: var(--text-onbrand);
+      }
+
       .previews {
         display: flex;
         align-items: center;
@@ -200,10 +224,11 @@
       }
 
       .specs {
+        display: flex;
+        align-items: center;
+        gap: 4px;
         min-width: 0;
         overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
 
       .section-head {
@@ -220,31 +245,54 @@
 
       .text-button {
         min-height: 24px;
-        padding: 0 4px;
+        padding: 0 6px;
+        border-radius: 6px;
         color: var(--text-secondary);
         font-weight: 500;
       }
 
-      .list {
+      .list-wrap {
+        position: relative;
+        display: flex;
         flex: 1 1 auto;
         min-height: 0;
-        overflow: auto;
-        padding: 4px;
-        border-radius: var(--radius);
+        overflow: hidden;
+        border-radius: var(--radius-md);
         background: var(--bg-secondary);
-        scrollbar-width: thin;
-        scrollbar-color: transparent transparent;
+      }
+
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: 6px;
+        scrollbar-width: none;
       }
 
       .list::-webkit-scrollbar {
-        width: 8px;
-        background: transparent;
+        display: none;
+        width: 0;
+        height: 0;
       }
 
-      .list::-webkit-scrollbar-track,
-      .list::-webkit-scrollbar-thumb,
-      .list::-webkit-scrollbar-corner {
-        background: transparent;
+      .scroll-thumb {
+        position: absolute;
+        top: 6px;
+        right: 3px;
+        width: 4px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--text) 28%, transparent);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .list-wrap:hover .scroll-thumb:not([hidden]),
+      .list-wrap:focus-within .scroll-thumb:not([hidden]) {
+        opacity: 1;
       }
 
       .row {
@@ -252,9 +300,9 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        min-height: 24px;
-        padding: 0 6px;
-        border-radius: 4px;
+        min-height: 28px;
+        padding: 0 8px;
+        border-radius: var(--radius-sm);
         cursor: pointer;
         user-select: none;
       }
@@ -276,11 +324,11 @@
       .check {
         display: grid;
         place-items: center;
-        width: 14px;
-        height: 14px;
-        flex: 0 0 14px;
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
         border: 1px solid var(--border);
-        border-radius: 3px;
+        border-radius: 5px;
         background: var(--bg);
         pointer-events: none;
       }
@@ -289,6 +337,7 @@
         width: 10px;
         height: 10px;
         opacity: 0;
+        transform: scale(0.7);
         color: var(--text-onbrand);
       }
 
@@ -299,6 +348,7 @@
 
       .row input:checked + .check svg {
         opacity: 1;
+        transform: scale(1);
       }
 
       .row-name {
@@ -329,11 +379,6 @@
         padding-top: 4px;
       }
 
-      .summary {
-        color: var(--text-secondary);
-        font-variant-numeric: tabular-nums;
-      }
-
       .progress {
         display: flex;
         flex-direction: column;
@@ -343,9 +388,8 @@
       .track {
         height: 4px;
         overflow: hidden;
-        border-radius: 2px;
+        border-radius: 999px;
         background: var(--bg-tertiary);
-        box-shadow: inset 0 0 0 1px var(--border);
       }
 
       #progress-bar {
@@ -368,7 +412,7 @@
         min-height: 32px;
         padding: 0 8px;
         border: 0;
-        border-radius: var(--radius);
+        border-radius: var(--radius-sm);
         background: transparent;
         color: inherit;
         font: inherit;
@@ -422,7 +466,6 @@
       }
 
       button:focus-visible,
-      .row:focus-within,
       .search:focus {
         box-shadow: 0 0 0 1px var(--brand);
       }
@@ -431,9 +474,31 @@
         box-shadow: 0 0 0 1px var(--brand);
       }
 
+      .row:focus-within:not(:has(input:disabled)) {
+        background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
+      }
+
+      .row:focus-within:not(:has(input:disabled)) input:checked + .check {
+        background: var(--brand-hover);
+        border-color: var(--brand-hover);
+      }
+
+      .row:active:not(:has(input:disabled)) {
+        background: var(--bg-pressed);
+      }
+
+      button:active:not(:disabled) {
+        transform: scale(0.98);
+      }
+
       @media (hover: hover) {
-        .row:hover:not(:has(input:disabled)):not(:has(input:checked)) {
-          background: var(--bg-hover);
+        .row:hover:not(:has(input:disabled)) {
+          background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
+        }
+
+        .row:hover:not(:has(input:disabled)) input:checked + .check {
+          background: var(--brand-hover);
+          border-color: var(--brand-hover);
         }
 
         button.ghost:hover:not(:disabled),
@@ -449,19 +514,32 @@
         }
       }
 
+      button.primary:active:not(:disabled) {
+        background: var(--brand-pressed);
+      }
+
       @media (prefers-reduced-motion: no-preference) {
         .row,
         button,
         .status,
         #progress-bar,
-        .check {
-          transition-property: background-color, color, box-shadow, width, opacity, border-color;
+        .check,
+        .check svg,
+        .mode button,
+        .scroll-thumb {
+          transition-property: background-color, color, box-shadow, width, opacity, border-color, transform;
           transition-duration: 120ms;
           transition-timing-function: var(--ease-out);
         }
 
         .spinner {
           animation: spin 0.6s linear infinite;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        button:active:not(:disabled) {
+          transform: none;
         }
       }
 
@@ -474,22 +552,6 @@
   </head>
   <body>
     <div class="app">
-      <div class="meta">
-        <div class="previews" aria-hidden="true">
-          <span class="preview" title="Regular">
-            <svg viewBox="0 -960 960 960">
-              <path d="M350-281.5 480-360l130 79-34.5-148 115-99-151-13.5-59.5-140L420.5-542l-151 13 115 99.5-34.5 148Zm130 9.5L312.5-171q-10.5 6.5-21.75 5.5T271-173q-8.5-6.5-13-16.5t-1.5-22L301-402 153-530q-9.5-8.5-12-19.25t1-20.75q3.5-10 11.75-17t20.75-8.5l195-17 76-179.5q5-11.5 14.5-17t20-5.5q10.5 0 20 5.5t14.5 17l76 179.5 195 17q12.5 1.5 20.75 8.5T818-570q3.5 10 1 20.75T807-530L659-402l44.5 190.5q3 12-1.5 22T689-173q-8.5 6.5-19.75 7.5T647.5-171L480-272Zm0-199Z"/>
-            </svg>
-          </span>
-          <span class="preview" title="Filled">
-            <svg viewBox="0 -960 960 960">
-              <path d="M480-272 312.5-171q-10.5 6.5-21.75 5.5T271-173q-8.5-6.5-13-16.5t-1.5-22L301-402 153-530q-9.5-8.5-12-19.25t1-20.75q3.5-10 11.75-17t20.75-8.5l195-17 76-179.5q5-11.5 14.5-17t20-5.5q10.5 0 20 5.5t14.5 17l76 179.5 195 17q12.5 1.5 20.75 8.5T818-570q3.5 10 1 20.75T807-530L659-402l44.5 190.5q3 12-1.5 22T689-173q-8.5 6.5-19.75 7.5T647.5-171L480-272Z"/>
-            </svg>
-          </span>
-        </div>
-        <div class="specs">Rounded · 24 px · 400 · −25</div>
-      </div>
-
       <div class="mode" role="tablist" aria-label="How to choose icons">
         <button type="button" id="mode-categories" role="tab" aria-selected="true">Categories</button>
         <button type="button" id="mode-search" role="tab" aria-selected="false">Search</button>
@@ -516,13 +578,38 @@
         <button type="button" class="text-button" id="search-clear">Clear</button>
       </div>
 
-      <div class="list" id="categories" role="group" aria-label="Icon categories"></div>
-      <div class="list" id="results" role="group" aria-label="Search results" hidden></div>
+      <div class="list-wrap" id="categories-wrap">
+        <div class="list" id="categories" role="group" aria-label="Icon categories"></div>
+        <div class="scroll-thumb" id="categories-thumb" hidden></div>
+      </div>
+      <div class="list-wrap" id="results-wrap" hidden>
+        <div class="list" id="results" role="group" aria-label="Search results"></div>
+        <div class="scroll-thumb" id="results-thumb" hidden></div>
+      </div>
 
       <div class="footer">
-        <div class="summary" id="summary">0 icons</div>
         <div class="progress" id="progress" hidden>
           <div class="track"><div id="progress-bar"></div></div>
+        </div>
+        <div class="meta">
+          <div class="previews" aria-hidden="true">
+            <span class="preview" title="Regular">
+              <svg viewBox="0 -960 960 960">
+                <path d="M350-281.5 480-360l130 79-34.5-148 115-99-151-13.5-59.5-140L420.5-542l-151 13 115 99.5-34.5 148Zm130 9.5L312.5-171q-10.5 6.5-21.75 5.5T271-173q-8.5-6.5-13-16.5t-1.5-22L301-402 153-530q-9.5-8.5-12-19.25t1-20.75q3.5-10 11.75-17t20.75-8.5l195-17 76-179.5q5-11.5 14.5-17t20-5.5q10.5 0 20 5.5t14.5 17l76 179.5 195 17q12.5 1.5 20.75 8.5T818-570q3.5 10 1 20.75T807-530L659-402l44.5 190.5q3 12-1.5 22T689-173q-8.5 6.5-19.75 7.5T647.5-171L480-272Zm0-199Z"/>
+              </svg>
+            </span>
+            <span class="preview" title="Filled">
+              <svg viewBox="0 -960 960 960">
+                <path d="M480-272 312.5-171q-10.5 6.5-21.75 5.5T271-173q-8.5-6.5-13-16.5t-1.5-22L301-402 153-530q-9.5-8.5-12-19.25t1-20.75q3.5-10 11.75-17t20.75-8.5l195-17 76-179.5q5-11.5 14.5-17t20-5.5q10.5 0 20 5.5t14.5 17l76 179.5 195 17q12.5 1.5 20.75 8.5T818-570q3.5 10 1 20.75T807-530L659-402l44.5 190.5q3 12-1.5 22T689-173q-8.5 6.5-19.75 7.5T647.5-171L480-272Z"/>
+              </svg>
+            </span>
+          </div>
+          <div class="specs">
+            <span class="badge badge-filled">Rounded</span>
+            <span class="badge">24 px</span>
+            <span class="badge">400</span>
+            <span class="badge">−25</span>
+          </div>
         </div>
         <div class="actions">
           <button type="button" class="ghost" id="cancel" hidden>Cancel</button>

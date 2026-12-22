@@ -10,6 +10,7 @@ export type IconDefinition = {
 export type ExtractedIcon = {
   name: string;
   category: string;
+  description: string;
   regularPath: string;
   filledPath: string;
 };
@@ -62,10 +63,11 @@ export function createExtractor(fontBuffer: ArrayBuffer) {
   });
 
   return {
-    extract(icon: IconDefinition, category: string): ExtractedIcon {
+    extract(icon: IconDefinition, category: string, description = ''): ExtractedIcon {
       return {
         name: icon.name,
         category,
+        description,
         regularPath: extractPath(regularFont, icon),
         filledPath: extractPath(filledFont, icon),
       };

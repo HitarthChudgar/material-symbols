@@ -1,4 +1,5 @@
 import { FALLBACK_CATEGORY_BY_ICON } from './category-data';
+import { FALLBACK_TAGS_BY_ICON } from './tag-data';
 import {
   CATEGORIES,
   CATEGORY_IDS,
@@ -7,9 +8,10 @@ import {
   displayCategory,
   parseMetadata,
 } from './categories';
-import { CODEPOINTS_URL, FONT_URL, METADATA_URL } from './config';
+import { CODEPOINTS_URL, FONT_URL, METADATA_URL, SITE_TAGS_FAMILY, SITE_TAGS_URL } from './config';
 import { createExtractor, parseCodepoints, type ExtractedIcon, type IconDefinition } from './extract';
 import type { PluginToUiMessage, UiToPluginMessage } from './messages';
+import { buildTagIndex, parseSiteTags } from './tags';
 import { validateExtractedGeometry } from './validate';
 
 const categoriesEl = document.getElementById('categories') as HTMLDivElement;
@@ -48,6 +50,7 @@ let selected = new Set(CATEGORY_IDS);
 let selectedIcons = new Set<string>();
 let searchQuery = '';
 let categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
+let tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
 let counts = countByCategory(categoryIndex);
 
 renderMode();
@@ -171,10 +174,11 @@ async function run(): Promise<void> {
   setProgress('Downloading the latest Material Symbols sources', 0, 1);
 
   try {
-    const [fontBuffer, codepointsText, metadataText] = await Promise.all([
+    const [fontBuffer, codepointsText, metadataText, siteTagsText] = await Promise.all([
       downloadBuffer(FONT_URL, 'Material Symbols font'),
       downloadText(CODEPOINTS_URL, 'icon list'),
       downloadMetadata(),
+      downloadSiteTags(),
     ]);
     throwIfCancelled();
     setProgress('Preparing icons', 1, 1);
@@ -185,11 +189,16 @@ async function run(): Promise<void> {
     }
 
     if (metadataText) {
-      categoryIndex = buildCategoryIndex(availableIcons, parseMetadata(metadataText));
+      const metadata = parseMetadata(metadataText);
+      categoryIndex = buildCategoryIndex(availableIcons, metadata);
       counts = countByCategory(categoryIndex);
       renderCategories();
       renderSearchResults();
       updateSummary();
+    }
+
+    if (siteTagsText) {
+      tagIndex = buildTagIndex(availableIcons, parseSiteTags(siteTagsText));
     }
 
     const icons = availableIcons
@@ -222,7 +231,11 @@ async function run(): Promise<void> {
       if (!icon) {
         throw new Error(`Validation icon ${name} is missing from the font codepoints.`);
       }
-      const extracted = extractor.extract(icon, categoryIndex.get(name) ?? 'UI actions');
+      const extracted = extractor.extract(
+        icon,
+        categoryIndex.get(name) ?? 'UI actions',
+        iconDescription(name),
+      );
       return {
         regularPath: extracted.regularPath,
         filledPath: extracted.filledPath,
@@ -267,7 +280,15 @@ function extractIcon(
   extractor: ReturnType<typeof createExtractor>,
   icon: IconDefinition,
 ): ExtractedIcon {
-  return extractor.extract(icon, categoryIndex.get(icon.name) ?? 'UI actions');
+  return extractor.extract(
+    icon,
+    categoryIndex.get(icon.name) ?? 'UI actions',
+    iconDescription(icon.name),
+  );
+}
+
+function iconDescription(name: string): string {
+  return tagIndex.get(name) ?? '';
 }
 
 function setMode(next: Mode): void {
@@ -556,6 +577,32 @@ async function downloadMetadata(): Promise<string | null> {
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch(METADATA_URL, { signal: controller.signal });
+    if (!response.ok) {
+      return null;
+    }
+    return await response.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function downloadSiteTags(): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const body = new URLSearchParams();
+    body.set(
+      'f.req',
+      JSON.stringify([[['DKYLlb', JSON.stringify([null, null, SITE_TAGS_FAMILY]), null, 'generic']]]),
+    );
+    const response = await fetch(SITE_TAGS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: `${body.toString()}&`,
+      signal: controller.signal,
+    });
     if (!response.ok) {
       return null;
     }

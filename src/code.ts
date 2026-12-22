@@ -103,6 +103,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         }
         if (existingNames.has(icon.name)) {
           skipped += 1;
+          updateIconDescription(page, icon);
           continue;
         }
         createIconComponentSet(page, icon);
@@ -204,6 +205,16 @@ function migrateLooseIcons(targetPage: PageNode): void {
   }
 }
 
+function updateIconDescription(targetPage: PageNode, icon: ExtractedIcon): void {
+  for (const node of targetPage.findAll(
+    (child) => child.type === 'COMPONENT_SET' && child.name === icon.name,
+  )) {
+    if (node.type === 'COMPONENT_SET') {
+      node.description = icon.description;
+    }
+  }
+}
+
 function createIconComponentSet(targetPage: PageNode, icon: ExtractedIcon): void {
   const regular = createVariantComponent(icon.name, false, icon.regularPath);
   const filled = createVariantComponent(icon.name, true, icon.filledPath);
@@ -214,8 +225,7 @@ function createIconComponentSet(targetPage: PageNode, icon: ExtractedIcon): void
 
   const componentSet = figma.combineAsVariants([regular, filled], section);
   componentSet.name = icon.name;
-  componentSet.description =
-    'Material Symbols Rounded, 24px, weight 400, grade -25. Boolean property: filled.';
+  componentSet.description = icon.description;
   componentSet.setPluginData(PLUGIN_DATA_KEY, icon.name);
   componentSet.setPluginData(PLUGIN_CATEGORY_KEY, icon.category);
 

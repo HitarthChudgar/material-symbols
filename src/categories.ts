@@ -66,6 +66,7 @@ const NAME_FALLBACKS: Array<{ pattern: RegExp; category: string }> = [
 type MetadataIcon = {
   name: string;
   categories?: string[];
+  tags?: string[];
   unsupported_families?: string[];
 };
 

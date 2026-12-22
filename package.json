@@ -8,6 +8,7 @@
     "watch": "node scripts/build.mjs --watch",
     "validate": "node scripts/validate.mjs",
     "update-categories": "node scripts/update-categories.mjs",
+    "update-tags": "node scripts/update-tags.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"

@@ -10,6 +10,6 @@
   "ui": "ui.html",
   "networkAccess": {
     "allowedDomains": ["https://raw.githubusercontent.com", "https://fonts.google.com"],
-    "reasoning": "Downloads the latest Material Symbols Rounded variable font, icon names, official reference SVGs, and Google Fonts category metadata."
+    "reasoning": "Downloads the latest Material Symbols Rounded variable font, icon names, official reference SVGs, Google Fonts category metadata, and the keyword descriptions shown on the Material Symbols site."
   }
 }

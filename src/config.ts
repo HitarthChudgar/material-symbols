@@ -9,6 +9,11 @@ export const CODEPOINTS_URL =
 export const METADATA_URL =
   'https://fonts.google.com/metadata/icons?key=material_symbols&incomplete=true';
 
+export const SITE_TAGS_URL =
+  'https://fonts.google.com/_/GoogleFontsCatalogUi/data/batchexecute?rpcids=DKYLlb&source-path=%2Ficons&hl=en-US&rt=c';
+
+export const SITE_TAGS_FAMILY = 'Material Symbols Rounded';
+
 export const SVG_BASE_URL =
   'https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web';
 

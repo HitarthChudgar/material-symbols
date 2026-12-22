@@ -13,7 +13,7 @@ The built plugin files are already here, so you can import it as-is.
 3. Run **Material Symbols**.
 4. Pick categories, or switch to **Search**, then click **Generate**.
 
-The plugin makes a page called **Material Symbols Rounded**. Icons sit in sections that match Google’s categories. Run it again and it skips icons that are already on that page.
+The plugin makes a page called **Material Symbols Rounded**. Icons sit in sections that match Google’s categories. Each icon’s description is the same keyword line Google shows on the Material Symbols site. Icons with no description there are left blank. Run it again and it skips icons that are already on that page, and refreshes those descriptions.
 
 Stay online the first time. The plugin downloads the current icon set from Google.
 
@@ -31,6 +31,8 @@ npm run watch
 npm run typecheck
 npm run lint
 npm run validate
+npm run update-categories
+npm run update-tags
 ```
 
 `validate` checks a handful of icons against Google’s own drawings.

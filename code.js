@@ -105,10 +105,10 @@
         existingNames = collectExistingIconNames(page);
         migrateLooseIcons(page);
         normalizeFilledProperties(page);
-        notifyProgress("Preparing the icon page", 0, total);
+        notifyProgress("Setting up the page\u2026", 0, total);
         post({
           type: "progress",
-          label: "Preparing the icon page",
+          label: "Setting up the page\u2026",
           current: 0,
           total
         });
@@ -120,7 +120,7 @@
           return;
         }
         if (!page) {
-          throw new Error("The icon page is not ready.");
+          throw new Error("The icon page isn't ready. Try again.");
         }
         for (const icon of message.icons) {
           if (cancelled) {
@@ -136,7 +136,7 @@
           imported += 1;
         }
         const processed = imported + skipped;
-        notifyProgress("Creating Figma components", processed, total);
+        notifyProgress("Adding icons\u2026", processed, total);
         post({
           type: "batch-done",
           processed,
@@ -150,7 +150,7 @@
           return;
         }
         if (!page) {
-          throw new Error("The icon page is not ready.");
+          throw new Error("The icon page isn't ready. Try again.");
         }
         layoutLibrary(page);
         await figma.setCurrentPageAsync(page);
@@ -159,9 +159,7 @@
           figma.viewport.scrollAndZoomIntoView(sections.slice(0, 3));
         }
         clearNotify();
-        figma.notify(
-          imported > 0 ? `Imported ${imported} Material Symbols` : "Selected icons are already on the page"
-        );
+        figma.notify(completeMessage(imported, skipped));
         figma.commitUndo();
         post({
           type: "complete",
@@ -171,7 +169,7 @@
         });
       }
     } catch (error) {
-      const messageText = error instanceof Error ? error.message : "Could not create the icon library.";
+      const messageText = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
       clearNotify();
       figma.notify(messageText, { error: true });
       post({ type: "error", message: messageText });
@@ -335,6 +333,16 @@
       section.y = y;
       y += height + GRID.sectionGap;
     }
+  }
+  function completeMessage(importedCount, skippedCount) {
+    if (importedCount === 0) {
+      return "Those icons are already on the page";
+    }
+    const added = importedCount === 1 ? "Added 1 icon" : `Added ${importedCount} icons`;
+    if (skippedCount === 0) {
+      return added;
+    }
+    return skippedCount === 1 ? `${added}. 1 was already there` : `${added}. ${skippedCount} were already there`;
   }
   function notifyProgress(label, current, totalCount) {
     const now = Date.now();

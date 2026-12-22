@@ -14,7 +14,7 @@ export function parseSiteTags(text: string): Map<string, string[]> {
   const payload = extractBatchPayload(text);
   const groups = payload[0];
   if (!Array.isArray(groups)) {
-    throw new Error('Google icon descriptions were not in the expected format.');
+    throw new Error("Couldn't read Google's icon descriptions. Try again.");
   }
 
   const tagsByIcon = new Map<string, string[]>();
@@ -53,17 +53,21 @@ function extractBatchPayload(text: string): unknown[] {
     .map((line) => line.trim())
     .find((line) => line.startsWith('[['));
   if (!jsonLine) {
-    throw new Error('Google icon descriptions were not in the expected format.');
+    throw new Error("Couldn't read Google's icon descriptions. Try again.");
   }
 
-  const outer = JSON.parse(jsonLine) as unknown;
-  if (!Array.isArray(outer) || !Array.isArray(outer[0]) || typeof outer[0][2] !== 'string') {
-    throw new Error('Google icon descriptions were not in the expected format.');
+  let payload: unknown;
+  try {
+    const outer = JSON.parse(jsonLine) as unknown;
+    if (!Array.isArray(outer) || !Array.isArray(outer[0]) || typeof outer[0][2] !== 'string') {
+      throw new Error('invalid');
+    }
+    payload = JSON.parse(outer[0][2]) as unknown;
+  } catch {
+    throw new Error("Couldn't read Google's icon descriptions. Try again.");
   }
-
-  const payload = JSON.parse(outer[0][2]) as unknown;
   if (!Array.isArray(payload)) {
-    throw new Error('Google icon descriptions were not in the expected format.');
+    throw new Error("Couldn't read Google's icon descriptions. Try again.");
   }
   return payload;
 }

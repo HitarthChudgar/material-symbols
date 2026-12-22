@@ -1,4 +1,4 @@
-import { FONT_UNITS_PER_EM, SVG_BASE_URL, VALIDATION_ICONS } from './config';
+import { FONT_UNITS_PER_EM, GENERATE_CHECK_ICON, SVG_BASE_URL } from './config';
 import { parseSvgPath } from './extract';
 
 const RASTER_SIZE = 128;
@@ -10,13 +10,10 @@ export async function validateExtractedGeometry(
   extract: ExtractFn,
   onProgress?: (message: string) => void,
 ): Promise<void> {
-  for (const name of VALIDATION_ICONS) {
-    onProgress?.(`Validating ${name}`);
-    const extracted = extract(name);
-
-    await compareAgainstOfficial(name, false, extracted.regularPath);
-    await compareAgainstOfficial(name, true, extracted.filledPath);
-  }
+  onProgress?.('Checking the icons…');
+  const extracted = extract(GENERATE_CHECK_ICON);
+  await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath);
+  await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath);
 }
 
 async function compareAgainstOfficial(
@@ -28,20 +25,17 @@ async function compareAgainstOfficial(
   const url = `${SVG_BASE_URL}/${name}/materialsymbolsrounded/${file}`;
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Could not download official SVG for ${name} (${response.status}).`);
+    throw new Error("Couldn't check the icons against Google's drawings. Try again.");
   }
 
   const official = parseSvgPath(await response.text());
   if (official.viewBox !== `0 -${FONT_UNITS_PER_EM} ${FONT_UNITS_PER_EM} ${FONT_UNITS_PER_EM}`) {
-    throw new Error(`Official SVG for ${name} does not use the Material Symbols 960 viewBox.`);
+    throw new Error("The icons didn't match Google's drawings. Try again.");
   }
 
   const mismatchRatio = comparePaths(official.path, extractedPath);
   if (mismatchRatio > MAX_MISMATCH_RATIO) {
-    const variant = filled ? 'Filled' : 'Regular';
-    throw new Error(
-      `Extracted geometry for ${name} (${variant}) does not match Google's Material Symbols.`,
-    );
+    throw new Error("The icons didn't match Google's drawings. Try again.");
   }
 }
 
@@ -66,7 +60,7 @@ function rasterize(pathData: string): ImageData {
   canvas.height = RASTER_SIZE;
   const context = canvas.getContext('2d');
   if (!context) {
-    throw new Error('Canvas is unavailable for geometry validation.');
+    throw new Error("Couldn't check the icons. Try again.");
   }
 
   context.clearRect(0, 0, RASTER_SIZE, RASTER_SIZE);

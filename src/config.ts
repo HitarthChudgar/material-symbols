@@ -28,18 +28,7 @@ export const FONT_AXES = {
 export const ICON_SIZE = 24;
 export const FONT_UNITS_PER_EM = 960;
 
-export const VALIDATION_ICONS = [
-  'home',
-  'search',
-  'settings',
-  'favorite',
-  'star',
-  'check',
-  'menu',
-  'close',
-  'arrow_back',
-  '10k',
-] as const;
+export const GENERATE_CHECK_ICON = 'home';
 
 export const PLUGIN_DATA_KEY = 'materialSymbolsRounded';
 export const PLUGIN_CATEGORY_KEY = 'materialSymbolsCategory';

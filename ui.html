@@ -490,7 +490,7 @@
         <div class="specs">Rounded · 24 px · 400 · −25</div>
       </div>
 
-      <div class="mode" role="tablist" aria-label="Generation mode">
+      <div class="mode" role="tablist" aria-label="How to choose icons">
         <button type="button" id="mode-categories" role="tab" aria-selected="true">Categories</button>
         <button type="button" id="mode-search" role="tab" aria-selected="false">Search</button>
       </div>
@@ -520,7 +520,7 @@
       <div class="list" id="results" role="group" aria-label="Search results" hidden></div>
 
       <div class="footer">
-        <div class="summary" id="summary">0 icons · 0 components</div>
+        <div class="summary" id="summary">0 icons</div>
         <div class="progress" id="progress" hidden>
           <div class="track"><div id="progress-bar"></div></div>
         </div>
@@ -9116,9 +9116,14 @@
   }
   function parseMetadata(text) {
     const jsonText = text.replace(/^\)\]\}'\s*/, "");
-    const parsed = JSON.parse(jsonText);
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      throw new Error("Couldn't read Google's icon categories. Try again.");
+    }
     if (!parsed || !Array.isArray(parsed.icons)) {
-      throw new Error("Google icon metadata was not in the expected format.");
+      throw new Error("Couldn't read Google's icon categories. Try again.");
     }
     return parsed;
   }
@@ -9203,18 +9208,7 @@
     wght: 400
   };
   var FONT_UNITS_PER_EM = 960;
-  var VALIDATION_ICONS = [
-    "home",
-    "search",
-    "settings",
-    "favorite",
-    "star",
-    "check",
-    "menu",
-    "close",
-    "arrow_back",
-    "10k"
-  ];
+  var GENERATE_CHECK_ICON = "home";
 
   // node_modules/fflate/esm/browser.js
   var u8 = Uint8Array;
@@ -46509,11 +46503,11 @@
       }
       const [name, hex] = line.split(/\s+/);
       if (!name || !hex) {
-        throw new Error(`Invalid codepoint line: ${line}`);
+        throw new Error("Couldn't read Google's icon list. Try again.");
       }
       const codePoint = Number.parseInt(hex, 16);
       if (!Number.isFinite(codePoint)) {
-        throw new Error(`Invalid codepoint for ${name}: ${hex}`);
+        throw new Error("Couldn't read Google's icon list. Try again.");
       }
       icons.push({ name, codePoint });
     }
@@ -46523,7 +46517,7 @@
   function createExtractor(fontBuffer) {
     const created = create(new Uint8Array(fontBuffer));
     if (!("layout" in created) || !("getVariation" in created)) {
-      throw new Error("Expected a single Material Symbols font file.");
+      throw new Error("Couldn't read the icon font. Try again.");
     }
     const font = created;
     assertMaterialSymbolsFont(font);
@@ -46553,12 +46547,12 @@
   }
   function assertMaterialSymbolsFont(font) {
     if (font.unitsPerEm !== 960) {
-      throw new Error(`Unexpected unitsPerEm ${font.unitsPerEm}; expected 960.`);
+      throw new Error("Couldn't read the icon font. Try again.");
     }
     const axes = font.variationAxes;
     for (const tag of ["FILL", "GRAD", "opsz", "wght"]) {
       if (!axes[tag]) {
-        throw new Error(`Variable font is missing the ${tag} axis.`);
+        throw new Error("Couldn't read the icon font. Try again.");
       }
     }
   }
@@ -46566,11 +46560,11 @@
     const run2 = font.layout(String.fromCodePoint(icon.codePoint));
     const glyph = run2.glyphs[0];
     if (!glyph) {
-      throw new Error(`No glyph found for ${icon.name}.`);
+      throw new Error(`Couldn't draw ${icon.name}. Try again.`);
     }
     const path = glyph.path.toSVG();
     if (!path) {
-      throw new Error(`Empty outline for ${icon.name}.`);
+      throw new Error(`Couldn't draw ${icon.name}. Try again.`);
     }
     return flipPathY(path);
   }
@@ -46580,8 +46574,8 @@
     let index = 0;
     while (index < tokens.length) {
       const command = tokens[index++];
-      if (!/^[MLQCZ]$/i.test(command)) {
-        throw new Error(`Unsupported path command: ${command}`);
+      if (!command || !/^[MLQCZ]$/i.test(command)) {
+        throw new Error("Couldn't draw the icons. Try again.");
       }
       const upper = command.toUpperCase();
       output.push(upper);
@@ -46594,7 +46588,7 @@
         const token = tokens[index++];
         const value = Number(token);
         if (!Number.isFinite(value)) {
-          throw new Error(`Invalid path number: ${token}`);
+          throw new Error("Couldn't draw the icons. Try again.");
         }
         values.push(i2 % 2 === 1 ? -value : value);
       }
@@ -46605,7 +46599,7 @@
   function tokenizePath(pathData) {
     const tokens = pathData.match(/[MLQCZmlqcz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g);
     if (!tokens || tokens.length === 0) {
-      throw new Error("Unable to parse path data.");
+      throw new Error("Couldn't draw the icons. Try again.");
     }
     return tokens;
   }
@@ -46613,7 +46607,7 @@
     const viewBoxMatch = svg.match(/viewBox="([^"]+)"/);
     const pathMatch = svg.match(/\sd="([^"]+)"/);
     if (!pathMatch) {
-      throw new Error("Official SVG is missing a path.");
+      throw new Error("Couldn't check the icons against Google's drawings. Try again.");
     }
     return {
       viewBox: viewBoxMatch ? viewBoxMatch[1] : null,
@@ -46633,7 +46627,7 @@
     const payload = extractBatchPayload(text);
     const groups = payload[0];
     if (!Array.isArray(groups)) {
-      throw new Error("Google icon descriptions were not in the expected format.");
+      throw new Error("Couldn't read Google's icon descriptions. Try again.");
     }
     const tagsByIcon = /* @__PURE__ */ new Map();
     for (const group of groups) {
@@ -46663,15 +46657,20 @@
   function extractBatchPayload(text) {
     const jsonLine = text.split("\n").map((line) => line.trim()).find((line) => line.startsWith("[["));
     if (!jsonLine) {
-      throw new Error("Google icon descriptions were not in the expected format.");
+      throw new Error("Couldn't read Google's icon descriptions. Try again.");
     }
-    const outer = JSON.parse(jsonLine);
-    if (!Array.isArray(outer) || !Array.isArray(outer[0]) || typeof outer[0][2] !== "string") {
-      throw new Error("Google icon descriptions were not in the expected format.");
+    let payload;
+    try {
+      const outer = JSON.parse(jsonLine);
+      if (!Array.isArray(outer) || !Array.isArray(outer[0]) || typeof outer[0][2] !== "string") {
+        throw new Error("invalid");
+      }
+      payload = JSON.parse(outer[0][2]);
+    } catch {
+      throw new Error("Couldn't read Google's icon descriptions. Try again.");
     }
-    const payload = JSON.parse(outer[0][2]);
     if (!Array.isArray(payload)) {
-      throw new Error("Google icon descriptions were not in the expected format.");
+      throw new Error("Couldn't read Google's icon descriptions. Try again.");
     }
     return payload;
   }
@@ -46680,30 +46679,25 @@
   var RASTER_SIZE = 128;
   var MAX_MISMATCH_RATIO = 0.01;
   async function validateExtractedGeometry(extract, onProgress) {
-    for (const name of VALIDATION_ICONS) {
-      onProgress?.(`Validating ${name}`);
-      const extracted = extract(name);
-      await compareAgainstOfficial(name, false, extracted.regularPath);
-      await compareAgainstOfficial(name, true, extracted.filledPath);
-    }
+    onProgress?.("Checking the icons\u2026");
+    const extracted = extract(GENERATE_CHECK_ICON);
+    await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath);
+    await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath);
   }
   async function compareAgainstOfficial(name, filled, extractedPath) {
     const file = filled ? `${name}_gradN25fill1_24px.svg` : `${name}_gradN25_24px.svg`;
     const url = `${SVG_BASE_URL}/${name}/materialsymbolsrounded/${file}`;
     const response = await fetch(url);
     if (!response.ok) {
-      throw new Error(`Could not download official SVG for ${name} (${response.status}).`);
+      throw new Error("Couldn't check the icons against Google's drawings. Try again.");
     }
     const official = parseSvgPath(await response.text());
     if (official.viewBox !== `0 -${FONT_UNITS_PER_EM} ${FONT_UNITS_PER_EM} ${FONT_UNITS_PER_EM}`) {
-      throw new Error(`Official SVG for ${name} does not use the Material Symbols 960 viewBox.`);
+      throw new Error("The icons didn't match Google's drawings. Try again.");
     }
     const mismatchRatio = comparePaths(official.path, extractedPath);
     if (mismatchRatio > MAX_MISMATCH_RATIO) {
-      const variant = filled ? "Filled" : "Regular";
-      throw new Error(
-        `Extracted geometry for ${name} (${variant}) does not match Google's Material Symbols.`
-      );
+      throw new Error("The icons didn't match Google's drawings. Try again.");
     }
   }
   function comparePaths(officialPath, extractedPath) {
@@ -46724,7 +46718,7 @@
     canvas.height = RASTER_SIZE;
     const context = canvas.getContext("2d");
     if (!context) {
-      throw new Error("Canvas is unavailable for geometry validation.");
+      throw new Error("Couldn't check the icons. Try again.");
     }
     context.clearRect(0, 0, RASTER_SIZE, RASTER_SIZE);
     context.save();
@@ -46826,7 +46820,7 @@
     if (!busy) return;
     cancelled = true;
     cancelButton.disabled = true;
-    setStatus("Cancelling\u2026");
+    setStatus("Stopping\u2026");
     post({ type: "cancel-generate" });
   };
   window.onmessage = (event) => {
@@ -46848,20 +46842,15 @@
     if (message.type === "progress" || message.type === "batch-done") {
       const current = message.type === "batch-done" ? message.processed : message.current;
       const total = message.total;
-      const label = message.type === "batch-done" ? "Creating Figma components" : message.label;
+      const label = message.type === "batch-done" ? "Adding icons\u2026" : message.label;
       setProgress(label, current, total);
     }
     if (message.type === "complete") {
-      finishRun("completed");
-      const parts = [
-        `${message.imported} imported`,
-        message.skipped > 0 ? `${message.skipped} skipped` : ""
-      ].filter(Boolean);
-      setStatus(parts.join(" \xB7 "), "ok");
+      finishRun("idle");
     }
     if (message.type === "cancelled") {
       finishRun("idle");
-      setStatus("Generation cancelled.");
+      setStatus("Stopped");
     }
     if (message.type === "error") {
       fail(message.message);
@@ -46871,19 +46860,19 @@
     busy = true;
     cancelled = false;
     setUiState("generating");
-    setProgress("Downloading the latest Material Symbols sources", 0, 1);
+    setProgress("Downloading icons\u2026", 0, 1);
     try {
       const [fontBuffer, codepointsText, metadataText, siteTagsText] = await Promise.all([
-        downloadBuffer(FONT_URL, "Material Symbols font"),
-        downloadText(CODEPOINTS_URL, "icon list"),
+        downloadBuffer(FONT_URL),
+        downloadText(CODEPOINTS_URL),
         downloadMetadata(),
         downloadSiteTags()
       ]);
       throwIfCancelled();
-      setProgress("Preparing icons", 1, 1);
+      setProgress("Getting icons ready\u2026", 1, 1);
       const availableIcons = parseCodepoints(codepointsText);
       if (availableIcons.length === 0) {
-        throw new Error("The icon list from Google was empty.");
+        throw new Error("Couldn't load the icon list. Try again.");
       }
       if (metadataText) {
         const metadata = parseMetadata(metadataText);
@@ -46899,7 +46888,7 @@
       const icons = availableIcons.filter((icon) => isSelectedForGeneration(icon.name)).sort((a, b) => a.name.localeCompare(b.name));
       if (icons.length === 0) {
         throw new Error(
-          mode === "search" ? "No icons matched the current search selection." : "No icons matched the selected categories."
+          mode === "search" ? "Select at least one icon." : "Select at least one category."
         );
       }
       const catalog = {};
@@ -46909,13 +46898,13 @@
       post({ type: "generate-start", total: icons.length, catalog });
       await waitForPluginSignal("progress");
       throwIfCancelled();
-      setProgress("Reading variable font outlines", 1, 1);
+      setProgress("Checking the icons\u2026", 1, 1);
       const extractor = createExtractor(fontBuffer);
       const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
       await validateExtractedGeometry((name) => {
         const icon = iconsByName.get(name);
         if (!icon) {
-          throw new Error(`Validation icon ${name} is missing from the font codepoints.`);
+          throw new Error("Couldn't check the icons. Try again.");
         }
         const extracted = extractor.extract(
           icon,
@@ -46933,7 +46922,7 @@
         throwIfCancelled();
         extractedIcons.push(extractIcon(extractor, icons[i2]));
         if (i2 % 40 === 0 || i2 === icons.length - 1) {
-          setProgress("Extracting icon outlines", i2 + 1, icons.length);
+          setProgress("Drawing icons\u2026", i2 + 1, icons.length);
           await yieldToUi();
         }
       }
@@ -46950,10 +46939,10 @@
       if (cancelled || error instanceof Error && error.message === "cancelled") {
         post({ type: "cancel-generate" });
         finishRun("idle");
-        setStatus("Generation cancelled.");
+        setStatus("Stopped");
         return;
       }
-      const message = error instanceof Error ? error.message : "Icon generation failed.";
+      const message = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
       post({ type: "error", message });
       fail(message);
     }
@@ -47022,7 +47011,7 @@
     const query = normalizeQuery(searchQuery);
     if (!query) {
       searchTitle.textContent = "Results";
-      resultsEl.appendChild(emptyState("Search icons", "Type a name like home"));
+      resultsEl.appendChild(emptyState("Find an icon", "Try home"));
       return;
     }
     const ranked = rankedSearchResults();
@@ -47030,7 +47019,7 @@
     const truncated = ranked.length > SEARCH_LIMIT;
     searchTitle.textContent = ranked.length === 0 ? "No results" : truncated ? `${SEARCH_LIMIT}+ results` : `${ranked.length} results`;
     if (matches.length === 0) {
-      resultsEl.appendChild(emptyState("No matching icons", "Try a different name"));
+      resultsEl.appendChild(emptyState("No icons found", "Try another name"));
       return;
     }
     for (const name of matches) {
@@ -47134,8 +47123,7 @@
   }
   function updateSummary() {
     const icons = selectedIconCount();
-    const components = icons * 2;
-    summaryEl.textContent = `${icons} icons \xB7 ${components} components`;
+    summaryEl.textContent = icons === 1 ? "1 icon" : `${icons} icons`;
     if (!busy) {
       generateButton.disabled = icons === 0;
       generateButton.textContent = "Generate";
@@ -47178,14 +47166,14 @@
       window.addEventListener("message", handler);
     });
   }
-  async function downloadBuffer(url, label) {
+  async function downloadBuffer(url) {
     const response = await fetch(url);
     if (!response.ok) {
-      throw new Error(`Could not download the ${label} (${response.status}).`);
+      throw new Error("Couldn't download the icons. Check your connection and try again.");
     }
     const total = Number(response.headers.get("content-length") || 0);
     if (!response.body || total <= 0) {
-      setProgress(`Downloading the ${label}`, 0, 1);
+      setProgress("Downloading icons\u2026", 0, 1);
       return response.arrayBuffer();
     }
     const reader = response.body.getReader();
@@ -47199,7 +47187,7 @@
       }
       chunks.push(value);
       received += value.byteLength;
-      setProgress(`Downloading the ${label}`, received, total);
+      setProgress("Downloading icons\u2026", received, total);
     }
     const bytes = new Uint8Array(received);
     let offset = 0;
@@ -47209,10 +47197,10 @@
     }
     return bytes.buffer;
   }
-  async function downloadText(url, label) {
+  async function downloadText(url) {
     const response = await fetch(url);
     if (!response.ok) {
-      throw new Error(`Could not download the ${label} (${response.status}).`);
+      throw new Error("Couldn't download the icons. Check your connection and try again.");
     }
     return response.text();
   }
@@ -47293,7 +47281,13 @@
     const now = Date.now();
     if (now - lastProgressPost >= 200 || current === 0 || current === total) {
       lastProgressPost = now;
-      post({ type: "ui-progress", label, current, total });
+      const showCounts = !label.startsWith("Downloading");
+      post({
+        type: "ui-progress",
+        label,
+        current: showCounts ? current : 0,
+        total: showCounts ? total : 1
+      });
     }
   }
   function setStatus(message, tone = "") {

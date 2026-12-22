@@ -35,7 +35,7 @@ const progressBar = document.getElementById('progress-bar') as HTMLDivElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
 const summaryEl = document.getElementById('summary') as HTMLDivElement;
 
-type UiState = 'idle' | 'generating' | 'completed';
+type UiState = 'idle' | 'generating';
 type Mode = 'categories' | 'search';
 
 const SEARCH_LIMIT = 200;
@@ -118,7 +118,7 @@ cancelButton.onclick = () => {
   if (!busy) return;
   cancelled = true;
   cancelButton.disabled = true;
-  setStatus('Cancelling…');
+  setStatus('Stopping…');
   post({ type: 'cancel-generate' });
 };
 
@@ -143,23 +143,17 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: PluginToUiMessage }>) 
   if (message.type === 'progress' || message.type === 'batch-done') {
     const current = message.type === 'batch-done' ? message.processed : message.current;
     const total = message.total;
-    const label =
-      message.type === 'batch-done' ? 'Creating Figma components' : message.label;
+    const label = message.type === 'batch-done' ? 'Adding icons…' : message.label;
     setProgress(label, current, total);
   }
 
   if (message.type === 'complete') {
-    finishRun('completed');
-    const parts = [
-      `${message.imported} imported`,
-      message.skipped > 0 ? `${message.skipped} skipped` : '',
-    ].filter(Boolean);
-    setStatus(parts.join(' · '), 'ok');
+    finishRun('idle');
   }
 
   if (message.type === 'cancelled') {
     finishRun('idle');
-    setStatus('Generation cancelled.');
+    setStatus('Stopped');
   }
 
   if (message.type === 'error') {
@@ -171,21 +165,21 @@ async function run(): Promise<void> {
   busy = true;
   cancelled = false;
   setUiState('generating');
-  setProgress('Downloading the latest Material Symbols sources', 0, 1);
+  setProgress('Downloading icons…', 0, 1);
 
   try {
     const [fontBuffer, codepointsText, metadataText, siteTagsText] = await Promise.all([
-      downloadBuffer(FONT_URL, 'Material Symbols font'),
-      downloadText(CODEPOINTS_URL, 'icon list'),
+      downloadBuffer(FONT_URL),
+      downloadText(CODEPOINTS_URL),
       downloadMetadata(),
       downloadSiteTags(),
     ]);
     throwIfCancelled();
-    setProgress('Preparing icons', 1, 1);
+    setProgress('Getting icons ready…', 1, 1);
 
     const availableIcons = parseCodepoints(codepointsText);
     if (availableIcons.length === 0) {
-      throw new Error('The icon list from Google was empty.');
+      throw new Error("Couldn't load the icon list. Try again.");
     }
 
     if (metadataText) {
@@ -207,9 +201,7 @@ async function run(): Promise<void> {
 
     if (icons.length === 0) {
       throw new Error(
-        mode === 'search'
-          ? 'No icons matched the current search selection.'
-          : 'No icons matched the selected categories.',
+        mode === 'search' ? 'Select at least one icon.' : 'Select at least one category.',
       );
     }
 
@@ -222,14 +214,14 @@ async function run(): Promise<void> {
     await waitForPluginSignal('progress');
     throwIfCancelled();
 
-    setProgress('Reading variable font outlines', 1, 1);
+    setProgress('Checking the icons…', 1, 1);
     const extractor = createExtractor(fontBuffer);
     const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
 
     await validateExtractedGeometry((name) => {
       const icon = iconsByName.get(name);
       if (!icon) {
-        throw new Error(`Validation icon ${name} is missing from the font codepoints.`);
+        throw new Error("Couldn't check the icons. Try again.");
       }
       const extracted = extractor.extract(
         icon,
@@ -248,7 +240,7 @@ async function run(): Promise<void> {
       throwIfCancelled();
       extractedIcons.push(extractIcon(extractor, icons[i]));
       if (i % 40 === 0 || i === icons.length - 1) {
-        setProgress('Extracting icon outlines', i + 1, icons.length);
+        setProgress('Drawing icons…', i + 1, icons.length);
         await yieldToUi();
       }
     }
@@ -267,10 +259,10 @@ async function run(): Promise<void> {
     if (cancelled || (error instanceof Error && error.message === 'cancelled')) {
       post({ type: 'cancel-generate' });
       finishRun('idle');
-      setStatus('Generation cancelled.');
+      setStatus('Stopped');
       return;
     }
-    const message = error instanceof Error ? error.message : 'Icon generation failed.';
+    const message = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
     post({ type: 'error', message });
     fail(message);
   }
@@ -348,7 +340,7 @@ function renderSearchResults(): void {
   const query = normalizeQuery(searchQuery);
   if (!query) {
     searchTitle.textContent = 'Results';
-    resultsEl.appendChild(emptyState('Search icons', 'Type a name like home'));
+    resultsEl.appendChild(emptyState('Find an icon', 'Try home'));
     return;
   }
 
@@ -358,7 +350,7 @@ function renderSearchResults(): void {
   searchTitle.textContent =
     ranked.length === 0 ? 'No results' : truncated ? `${SEARCH_LIMIT}+ results` : `${ranked.length} results`;
   if (matches.length === 0) {
-    resultsEl.appendChild(emptyState('No matching icons', 'Try a different name'));
+    resultsEl.appendChild(emptyState('No icons found', 'Try another name'));
     return;
   }
 
@@ -480,8 +472,7 @@ function isSelectedForGeneration(name: string): boolean {
 
 function updateSummary(): void {
   const icons = selectedIconCount();
-  const components = icons * 2;
-  summaryEl.textContent = `${icons} icons · ${components} components`;
+  summaryEl.textContent = icons === 1 ? '1 icon' : `${icons} icons`;
   if (!busy) {
     generateButton.disabled = icons === 0;
     generateButton.textContent = 'Generate';
@@ -528,15 +519,15 @@ function waitForPluginSignal(type: PluginToUiMessage['type']): Promise<void> {
   });
 }
 
-async function downloadBuffer(url: string, label: string): Promise<ArrayBuffer> {
+async function downloadBuffer(url: string): Promise<ArrayBuffer> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Could not download the ${label} (${response.status}).`);
+    throw new Error("Couldn't download the icons. Check your connection and try again.");
   }
 
   const total = Number(response.headers.get('content-length') || 0);
   if (!response.body || total <= 0) {
-    setProgress(`Downloading the ${label}`, 0, 1);
+    setProgress('Downloading icons…', 0, 1);
     return response.arrayBuffer();
   }
 
@@ -552,7 +543,7 @@ async function downloadBuffer(url: string, label: string): Promise<ArrayBuffer> 
     }
     chunks.push(value);
     received += value.byteLength;
-    setProgress(`Downloading the ${label}`, received, total);
+    setProgress('Downloading icons…', received, total);
   }
 
   const bytes = new Uint8Array(received);
@@ -564,10 +555,10 @@ async function downloadBuffer(url: string, label: string): Promise<ArrayBuffer> 
   return bytes.buffer;
 }
 
-async function downloadText(url: string, label: string): Promise<string> {
+async function downloadText(url: string): Promise<string> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Could not download the ${label} (${response.status}).`);
+    throw new Error("Couldn't download the icons. Check your connection and try again.");
   }
   return response.text();
 }
@@ -654,7 +645,13 @@ function setProgress(label: string, current: number, total: number): void {
   const now = Date.now();
   if (now - lastProgressPost >= 200 || current === 0 || current === total) {
     lastProgressPost = now;
-    post({ type: 'ui-progress', label, current, total });
+    const showCounts = !label.startsWith('Downloading');
+    post({
+      type: 'ui-progress',
+      label,
+      current: showCounts ? current : 0,
+      total: showCounts ? total : 1,
+    });
   }
 }
 

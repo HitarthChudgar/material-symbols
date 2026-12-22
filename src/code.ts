@@ -1,3 +1,5 @@
+/// <reference types="@figma/plugin-typings" />
+
 import { CATEGORIES, CATEGORY_IDS, displayCategory } from './categories';
 import {
   GRID,
@@ -78,10 +80,10 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
       existingNames = collectExistingIconNames(page);
       migrateLooseIcons(page);
       normalizeFilledProperties(page);
-      notifyProgress('Preparing the icon page', 0, total);
+      notifyProgress('Setting up the page…', 0, total);
       post({
         type: 'progress',
-        label: 'Preparing the icon page',
+        label: 'Setting up the page…',
         current: 0,
         total,
       });
@@ -94,7 +96,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         return;
       }
       if (!page) {
-        throw new Error('The icon page is not ready.');
+        throw new Error("The icon page isn't ready. Try again.");
       }
 
       for (const icon of message.icons) {
@@ -112,7 +114,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
       }
 
       const processed = imported + skipped;
-      notifyProgress('Creating Figma components', processed, total);
+      notifyProgress('Adding icons…', processed, total);
       post({
         type: 'batch-done',
         processed,
@@ -127,7 +129,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         return;
       }
       if (!page) {
-        throw new Error('The icon page is not ready.');
+        throw new Error("The icon page isn't ready. Try again.");
       }
 
       layoutLibrary(page);
@@ -138,11 +140,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
       }
 
       clearNotify();
-      figma.notify(
-        imported > 0
-          ? `Imported ${imported} Material Symbols`
-          : 'Selected icons are already on the page',
-      );
+      figma.notify(completeMessage(imported, skipped));
       figma.commitUndo();
 
       post({
@@ -153,7 +151,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
       });
     }
   } catch (error) {
-    const messageText = error instanceof Error ? error.message : 'Could not create the icon library.';
+    const messageText = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
     clearNotify();
     figma.notify(messageText, { error: true });
     post({ type: 'error', message: messageText });
@@ -353,6 +351,19 @@ function layoutLibrary(targetPage: PageNode): void {
     section.y = y;
     y += height + GRID.sectionGap;
   }
+}
+
+function completeMessage(importedCount: number, skippedCount: number): string {
+  if (importedCount === 0) {
+    return 'Those icons are already on the page';
+  }
+  const added = importedCount === 1 ? 'Added 1 icon' : `Added ${importedCount} icons`;
+  if (skippedCount === 0) {
+    return added;
+  }
+  return skippedCount === 1
+    ? `${added}. 1 was already there`
+    : `${added}. ${skippedCount} were already there`;
 }
 
 function notifyProgress(label: string, current: number, totalCount: number): void {

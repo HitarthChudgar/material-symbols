@@ -80,9 +80,14 @@ export function displayCategory(id: string): string {
 
 export function parseMetadata(text: string): MetadataFile {
   const jsonText = text.replace(/^\)\]\}'\s*/, '');
-  const parsed = JSON.parse(jsonText) as MetadataFile;
+  let parsed: MetadataFile;
+  try {
+    parsed = JSON.parse(jsonText) as MetadataFile;
+  } catch {
+    throw new Error("Couldn't read Google's icon categories. Try again.");
+  }
   if (!parsed || !Array.isArray(parsed.icons)) {
-    throw new Error('Google icon metadata was not in the expected format.');
+    throw new Error("Couldn't read Google's icon categories. Try again.");
   }
   return parsed;
 }

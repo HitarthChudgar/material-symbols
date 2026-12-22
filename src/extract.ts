@@ -26,12 +26,12 @@ export function parseCodepoints(text: string): IconDefinition[] {
 
     const [name, hex] = line.split(/\s+/);
     if (!name || !hex) {
-      throw new Error(`Invalid codepoint line: ${line}`);
+      throw new Error("Couldn't read Google's icon list. Try again.");
     }
 
     const codePoint = Number.parseInt(hex, 16);
     if (!Number.isFinite(codePoint)) {
-      throw new Error(`Invalid codepoint for ${name}: ${hex}`);
+      throw new Error("Couldn't read Google's icon list. Try again.");
     }
 
     icons.push({ name, codePoint });
@@ -44,7 +44,7 @@ export function parseCodepoints(text: string): IconDefinition[] {
 export function createExtractor(fontBuffer: ArrayBuffer) {
   const created = fontkit.create(new Uint8Array(fontBuffer));
   if (!('layout' in created) || !('getVariation' in created)) {
-    throw new Error('Expected a single Material Symbols font file.');
+    throw new Error("Couldn't read the icon font. Try again.");
   }
   const font = created;
   assertMaterialSymbolsFont(font);
@@ -77,13 +77,13 @@ export function createExtractor(fontBuffer: ArrayBuffer) {
 
 function assertMaterialSymbolsFont(font: Font): void {
   if (font.unitsPerEm !== 960) {
-    throw new Error(`Unexpected unitsPerEm ${font.unitsPerEm}; expected 960.`);
+    throw new Error("Couldn't read the icon font. Try again.");
   }
 
   const axes = font.variationAxes;
   for (const tag of ['FILL', 'GRAD', 'opsz', 'wght']) {
     if (!axes[tag]) {
-      throw new Error(`Variable font is missing the ${tag} axis.`);
+      throw new Error("Couldn't read the icon font. Try again.");
     }
   }
 }
@@ -92,12 +92,12 @@ function extractPath(font: Font, icon: IconDefinition): string {
   const run = font.layout(String.fromCodePoint(icon.codePoint));
   const glyph = run.glyphs[0];
   if (!glyph) {
-    throw new Error(`No glyph found for ${icon.name}.`);
+    throw new Error(`Couldn't draw ${icon.name}. Try again.`);
   }
 
   const path = glyph.path.toSVG();
   if (!path) {
-    throw new Error(`Empty outline for ${icon.name}.`);
+    throw new Error(`Couldn't draw ${icon.name}. Try again.`);
   }
 
   return flipPathY(path);
@@ -110,8 +110,8 @@ export function flipPathY(pathData: string): string {
 
   while (index < tokens.length) {
     const command = tokens[index++];
-    if (!/^[MLQCZ]$/i.test(command)) {
-      throw new Error(`Unsupported path command: ${command}`);
+    if (!command || !/^[MLQCZ]$/i.test(command)) {
+      throw new Error("Couldn't draw the icons. Try again.");
     }
 
     const upper = command.toUpperCase();
@@ -127,7 +127,7 @@ export function flipPathY(pathData: string): string {
       const token = tokens[index++];
       const value = Number(token);
       if (!Number.isFinite(value)) {
-        throw new Error(`Invalid path number: ${token}`);
+        throw new Error("Couldn't draw the icons. Try again.");
       }
       values.push(i % 2 === 1 ? -value : value);
     }
@@ -140,7 +140,7 @@ export function flipPathY(pathData: string): string {
 function tokenizePath(pathData: string): string[] {
   const tokens = pathData.match(/[MLQCZmlqcz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g);
   if (!tokens || tokens.length === 0) {
-    throw new Error('Unable to parse path data.');
+    throw new Error("Couldn't draw the icons. Try again.");
   }
   return tokens;
 }
@@ -149,7 +149,7 @@ export function parseSvgPath(svg: string): { viewBox: string | null; path: strin
   const viewBoxMatch = svg.match(/viewBox="([^"]+)"/);
   const pathMatch = svg.match(/\sd="([^"]+)"/);
   if (!pathMatch) {
-    throw new Error('Official SVG is missing a path.');
+    throw new Error("Couldn't check the icons against Google's drawings. Try again.");
   }
   return {
     viewBox: viewBoxMatch ? viewBoxMatch[1] : null,

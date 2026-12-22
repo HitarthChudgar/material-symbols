@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2020"],
+    "strict": true,
+    "module": "es2020",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "typeRoots": ["./node_modules/@types", "./node_modules/@figma"]
+  },
+  "include": [
+    "src/code.ts",
+    "src/config.ts",
+    "src/extract.ts",
+    "src/messages.ts",
+    "src/categories.ts",
+    "src/category-data.ts"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "name": "material-symbols",
+  "version": "1.0.0",
+  "description": "Import Google Material Symbols Rounded as native Figma components.",
+  "main": "code.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "validate": "node scripts/validate.mjs",
+    "update-categories": "node scripts/update-categories.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "fontkit": "^3.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@figma/eslint-plugin-figma-plugins": "*",
+    "@figma/plugin-typings": "^1.143.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.4",
+    "sharp": "^0.35.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.57.1"
+  }
+}

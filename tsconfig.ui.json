@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2020", "dom"],
+    "strict": true,
+    "module": "es2020",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": [
+    "src/ui.ts",
+    "src/config.ts",
+    "src/extract.ts",
+    "src/messages.ts",
+    "src/validate.ts",
+    "src/categories.ts",
+    "src/category-data.ts"
+  ]
+}

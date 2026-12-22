@@ -474,11 +474,11 @@
         box-shadow: 0 0 0 1px var(--brand);
       }
 
-      .row:focus-within:not(:has(input:disabled)) {
+      .row:has(input:focus-visible):not(:has(input:disabled)) {
         background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
       }
 
-      .row:focus-within:not(:has(input:disabled)) input:checked + .check {
+      .row:has(input:focus-visible):not(:has(input:disabled)) input:checked + .check {
         background: var(--brand-hover);
         border-color: var(--brand-hover);
       }

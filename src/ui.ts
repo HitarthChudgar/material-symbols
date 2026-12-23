@@ -489,8 +489,17 @@ function renderSearchResults(): void {
   resultsEl.replaceChildren();
   const query = normalizeQuery(searchQuery);
   if (!query) {
-    searchTitle.textContent = 'Results';
-    resultsEl.appendChild(emptyState('Find an icon', 'Try home'));
+    const selectedNames = [...selectedIcons].sort((a, b) => a.localeCompare(b));
+    if (selectedNames.length === 0) {
+      searchTitle.textContent = 'Results';
+      resultsEl.appendChild(emptyState('Find an icon', 'Try home'));
+      updateOverlayScroll(resultsEl, resultsThumb);
+      return;
+    }
+    searchTitle.textContent =
+      selectedNames.length === 1 ? '1 selected' : `${selectedNames.length} selected`;
+    appendSearchRows(selectedNames);
+    resultsEl.scrollTop = scrollTop;
     updateOverlayScroll(resultsEl, resultsThumb);
     return;
   }
@@ -506,7 +515,14 @@ function renderSearchResults(): void {
     return;
   }
 
-  for (const name of matches) {
+  appendSearchRows(matches);
+  resultsEl.scrollTop = scrollTop;
+  updateOverlayScroll(resultsEl, resultsThumb);
+}
+
+function appendSearchRows(names: string[]): void {
+  const showingSelected = normalizeQuery(searchQuery).length === 0;
+  for (const name of names) {
     resultsEl.appendChild(
       createCheckRow({
         name,
@@ -519,12 +535,13 @@ function renderSearchResults(): void {
             selectedIcons.delete(name);
           }
           updateSummary();
+          if (showingSelected) {
+            renderSearchResults();
+          }
         },
       }),
     );
   }
-  resultsEl.scrollTop = scrollTop;
-  updateOverlayScroll(resultsEl, resultsThumb);
 }
 
 function createCheckRow(options: {

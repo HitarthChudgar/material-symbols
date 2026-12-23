@@ -14,14 +14,11 @@
         --text: var(--figma-color-text, #1e1e1e);
         --text-secondary: var(--figma-color-text-secondary, #6b6b6b);
         --text-tertiary: var(--figma-color-text-tertiary, #9b9b9b);
-        --text-danger: var(--figma-color-text-danger, #f24822);
-        --text-success: var(--figma-color-text-success, #14ae5c);
         --bg: var(--figma-color-bg, #ffffff);
         --bg-secondary: var(--figma-color-bg-secondary, #f5f5f5);
         --bg-hover: var(--figma-color-bg-hover, #ececec);
         --bg-pressed: var(--figma-color-bg-pressed, #e5e5e5);
         --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
-        --bg-tertiary: var(--figma-color-bg-tertiary, #e6e6e6);
         --border: var(--figma-color-border, #e5e5e5);
         --icon: var(--figma-color-icon, #1e1e1e);
       }
@@ -429,25 +426,6 @@
         padding-top: 4px;
       }
 
-      .progress {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-
-      .track {
-        height: 4px;
-        overflow: hidden;
-        border-radius: 999px;
-        background: var(--bg-tertiary);
-      }
-
-      #progress-bar {
-        width: 0;
-        height: 100%;
-        background: var(--brand);
-      }
-
       .actions {
         display: flex;
         gap: 6px;
@@ -487,19 +465,6 @@
       button:disabled {
         opacity: 0.4;
         cursor: default;
-      }
-
-      .status {
-        min-height: 16px;
-        color: var(--text-secondary);
-      }
-
-      .status.ok {
-        color: var(--text-success);
-      }
-
-      .status.err {
-        color: var(--text-danger);
       }
 
       .spinner {
@@ -576,8 +541,6 @@
       @media (prefers-reduced-motion: no-preference) {
         .row,
         button,
-        .status,
-        #progress-bar,
         .check,
         .check svg,
         .mode button,
@@ -644,9 +607,6 @@
       </div>
 
       <div class="footer">
-        <div class="progress" id="progress" hidden>
-          <div class="track"><div id="progress-bar"></div></div>
-        </div>
         <div class="meta">
           <div class="previews" aria-hidden="true">
             <span class="preview" title="Regular">
@@ -695,7 +655,6 @@
           <button type="button" class="ghost" id="cancel" hidden>Cancel</button>
           <button type="button" class="primary" id="generate">Generate</button>
         </div>
-        <div class="status" id="status" role="status" aria-live="polite" hidden></div>
       </div>
     </div>
     <script>
@@ -46968,9 +46927,6 @@
   var searchQueryClearButton = document.getElementById("search-query-clear");
   var modeCategoriesButton = document.getElementById("mode-categories");
   var modeSearchButton = document.getElementById("mode-search");
-  var progressEl = document.getElementById("progress");
-  var progressBar = document.getElementById("progress-bar");
-  var statusEl = document.getElementById("status");
   var styleSizeSelect = document.getElementById("style-size");
   var styleWeightSelect = document.getElementById("style-weight");
   var styleGradeSelect = document.getElementById("style-grade");
@@ -47074,7 +47030,6 @@
     if (!busy) return;
     cancelled = true;
     cancelButton.disabled = true;
-    setStatus("Stopping\u2026");
     rejectPluginWaiters(new Error("cancelled"));
     post({ type: "cancel-generate" });
   };
@@ -47106,10 +47061,9 @@
     }
     if (message.type === "cancelled") {
       finishRun("idle");
-      setStatus("Stopped");
     }
     if (message.type === "error") {
-      fail(message.message);
+      fail();
     }
   };
   async function run() {
@@ -47182,12 +47136,11 @@
       if (cancelled || error instanceof Error && error.message === "cancelled") {
         post({ type: "cancel-generate" });
         finishRun("idle");
-        setStatus("Stopped");
         return;
       }
       const message = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
       post({ type: "error", message });
-      fail(message);
+      fail();
     }
   }
   async function loadSources() {
@@ -47611,17 +47564,10 @@
     styleResetButton.disabled = generating || isDefaultStyle(currentStyle);
     cancelButton.hidden = !generating;
     cancelButton.disabled = false;
-    progressEl.hidden = !generating;
     generateButton.disabled = generating || selectedIconCount() === 0;
     generateButton.innerHTML = generating ? '<span class="spinner" aria-hidden="true"></span>Generating\u2026' : generateLabel(selectedIconCount());
-    if (state !== "generating") {
-      progressBar.style.width = "0";
-    }
     setListsDisabled(generating);
     updateSummary();
-    if (state === "idle") {
-      clearStatus();
-    }
   }
   function setListsDisabled(disabled) {
     const inputs = document.querySelectorAll(".row input");
@@ -47633,10 +47579,6 @@
     if (uiState !== "generating") {
       return;
     }
-    progressEl.hidden = false;
-    const ratio = total > 0 ? Math.min(1, current / total) : 0;
-    progressBar.style.width = `${Math.round(ratio * 100)}%`;
-    setStatus(label);
     const now = Date.now();
     if (now - lastProgressPost >= 200 || current === 0 || current === total) {
       lastProgressPost = now;
@@ -47649,22 +47591,13 @@
       });
     }
   }
-  function setStatus(message, tone = "") {
-    statusEl.hidden = message.length === 0;
-    statusEl.className = tone ? `status ${tone}` : "status";
-    statusEl.textContent = message;
-  }
-  function clearStatus() {
-    setStatus("");
-  }
   function finishRun(state) {
     cancelled = false;
     rejectPluginWaiters(new Error("cancelled"));
     setUiState(state);
   }
-  function fail(message) {
+  function fail() {
     finishRun("idle");
-    setStatus(message, "err");
   }
   function throwIfCancelled() {
     if (cancelled) {

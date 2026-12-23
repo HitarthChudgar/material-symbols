@@ -45,9 +45,6 @@ const searchWrap = document.getElementById('search-wrap') as HTMLDivElement;
 const searchQueryClearButton = document.getElementById('search-query-clear') as HTMLButtonElement;
 const modeCategoriesButton = document.getElementById('mode-categories') as HTMLButtonElement;
 const modeSearchButton = document.getElementById('mode-search') as HTMLButtonElement;
-const progressEl = document.getElementById('progress') as HTMLDivElement;
-const progressBar = document.getElementById('progress-bar') as HTMLDivElement;
-const statusEl = document.getElementById('status') as HTMLDivElement;
 const styleSizeSelect = document.getElementById('style-size') as HTMLSelectElement;
 const styleWeightSelect = document.getElementById('style-weight') as HTMLSelectElement;
 const styleGradeSelect = document.getElementById('style-grade') as HTMLSelectElement;
@@ -184,7 +181,6 @@ cancelButton.onclick = () => {
   if (!busy) return;
   cancelled = true;
   cancelButton.disabled = true;
-  setStatus('Stopping…');
   rejectPluginWaiters(new Error('cancelled'));
   post({ type: 'cancel-generate' });
 };
@@ -222,11 +218,10 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: PluginToUiMessage }>) 
 
   if (message.type === 'cancelled') {
     finishRun('idle');
-    setStatus('Stopped');
   }
 
   if (message.type === 'error') {
-    fail(message.message);
+    fail();
   }
 };
 
@@ -316,12 +311,11 @@ async function run(): Promise<void> {
     if (cancelled || (error instanceof Error && error.message === 'cancelled')) {
       post({ type: 'cancel-generate' });
       finishRun('idle');
-      setStatus('Stopped');
       return;
     }
     const message = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
     post({ type: 'error', message });
-    fail(message);
+    fail();
   }
 }
 
@@ -809,19 +803,12 @@ function setUiState(state: UiState): void {
   styleResetButton.disabled = generating || isDefaultStyle(currentStyle);
   cancelButton.hidden = !generating;
   cancelButton.disabled = false;
-  progressEl.hidden = !generating;
   generateButton.disabled = generating || selectedIconCount() === 0;
   generateButton.innerHTML = generating
     ? '<span class="spinner" aria-hidden="true"></span>Generating…'
     : generateLabel(selectedIconCount());
-  if (state !== 'generating') {
-    progressBar.style.width = '0';
-  }
   setListsDisabled(generating);
   updateSummary();
-  if (state === 'idle') {
-    clearStatus();
-  }
 }
 
 function setListsDisabled(disabled: boolean): void {
@@ -835,10 +822,6 @@ function setProgress(label: string, current: number, total: number): void {
   if (uiState !== 'generating') {
     return;
   }
-  progressEl.hidden = false;
-  const ratio = total > 0 ? Math.min(1, current / total) : 0;
-  progressBar.style.width = `${Math.round(ratio * 100)}%`;
-  setStatus(label);
   const now = Date.now();
   if (now - lastProgressPost >= 200 || current === 0 || current === total) {
     lastProgressPost = now;
@@ -852,25 +835,14 @@ function setProgress(label: string, current: number, total: number): void {
   }
 }
 
-function setStatus(message: string, tone: '' | 'ok' | 'err' = ''): void {
-  statusEl.hidden = message.length === 0;
-  statusEl.className = tone ? `status ${tone}` : 'status';
-  statusEl.textContent = message;
-}
-
-function clearStatus(): void {
-  setStatus('');
-}
-
 function finishRun(state: UiState): void {
   cancelled = false;
   rejectPluginWaiters(new Error('cancelled'));
   setUiState(state);
 }
 
-function fail(message: string): void {
+function fail(): void {
   finishRun('idle');
-  setStatus(message, 'err');
 }
 
 function throwIfCancelled(): void {

@@ -14,14 +14,11 @@
         --text: var(--figma-color-text, #1e1e1e);
         --text-secondary: var(--figma-color-text-secondary, #6b6b6b);
         --text-tertiary: var(--figma-color-text-tertiary, #9b9b9b);
-        --text-danger: var(--figma-color-text-danger, #f24822);
-        --text-success: var(--figma-color-text-success, #14ae5c);
         --bg: var(--figma-color-bg, #ffffff);
         --bg-secondary: var(--figma-color-bg-secondary, #f5f5f5);
         --bg-hover: var(--figma-color-bg-hover, #ececec);
         --bg-pressed: var(--figma-color-bg-pressed, #e5e5e5);
         --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
-        --bg-tertiary: var(--figma-color-bg-tertiary, #e6e6e6);
         --border: var(--figma-color-border, #e5e5e5);
         --icon: var(--figma-color-icon, #1e1e1e);
       }
@@ -429,25 +426,6 @@
         padding-top: 4px;
       }
 
-      .progress {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-
-      .track {
-        height: 4px;
-        overflow: hidden;
-        border-radius: 999px;
-        background: var(--bg-tertiary);
-      }
-
-      #progress-bar {
-        width: 0;
-        height: 100%;
-        background: var(--brand);
-      }
-
       .actions {
         display: flex;
         gap: 6px;
@@ -487,19 +465,6 @@
       button:disabled {
         opacity: 0.4;
         cursor: default;
-      }
-
-      .status {
-        min-height: 16px;
-        color: var(--text-secondary);
-      }
-
-      .status.ok {
-        color: var(--text-success);
-      }
-
-      .status.err {
-        color: var(--text-danger);
       }
 
       .spinner {
@@ -576,8 +541,6 @@
       @media (prefers-reduced-motion: no-preference) {
         .row,
         button,
-        .status,
-        #progress-bar,
         .check,
         .check svg,
         .mode button,
@@ -644,9 +607,6 @@
       </div>
 
       <div class="footer">
-        <div class="progress" id="progress" hidden>
-          <div class="track"><div id="progress-bar"></div></div>
-        </div>
         <div class="meta">
           <div class="previews" aria-hidden="true">
             <span class="preview" title="Regular">
@@ -695,7 +655,6 @@
           <button type="button" class="ghost" id="cancel" hidden>Cancel</button>
           <button type="button" class="primary" id="generate">Generate</button>
         </div>
-        <div class="status" id="status" role="status" aria-live="polite" hidden></div>
       </div>
     </div>
     <script>

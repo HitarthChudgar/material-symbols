@@ -74,6 +74,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         run.cancelled = true;
       }
       clearNotify();
+      figma.notify('Stopped');
       post({ type: 'cancelled' });
       return;
     }

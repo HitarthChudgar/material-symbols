@@ -1,4 +1,11 @@
-import { FONT_UNITS_PER_EM, GENERATE_CHECK_ICON, SVG_BASE_URL } from './config';
+import {
+  DEFAULT_ICON_STYLE,
+  FONT_UNITS_PER_EM,
+  GENERATE_CHECK_ICON,
+  SVG_BASE_URL,
+  officialSvgFile,
+  type IconStyle,
+} from './config';
 import { parseSvgPath } from './extract';
 
 const RASTER_SIZE = 128;
@@ -8,20 +15,22 @@ export type ExtractFn = (name: string) => { regularPath: string; filledPath: str
 
 export async function validateExtractedGeometry(
   extract: ExtractFn,
+  style: IconStyle = DEFAULT_ICON_STYLE,
   onProgress?: (message: string) => void,
 ): Promise<void> {
   onProgress?.('Checking the icons…');
   const extracted = extract(GENERATE_CHECK_ICON);
-  await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath);
-  await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath);
+  await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath, style);
+  await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath, style);
 }
 
 async function compareAgainstOfficial(
   name: string,
   filled: boolean,
   extractedPath: string,
+  style: IconStyle,
 ): Promise<void> {
-  const file = filled ? `${name}_gradN25fill1_24px.svg` : `${name}_gradN25_24px.svg`;
+  const file = officialSvgFile(name, filled, style);
   const url = `${SVG_BASE_URL}/${name}/materialsymbolsrounded/${file}`;
   const response = await fetch(url);
   if (!response.ok) {

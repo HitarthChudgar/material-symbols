@@ -1,6 +1,6 @@
 import * as fontkit from 'fontkit';
 import type { Font } from 'fontkit';
-import { FONT_AXES } from './config';
+import { DEFAULT_ICON_STYLE, FONT_AXES, type IconStyle } from './config';
 import type { ExtractedIcon, IconDefinition } from './messages';
 
 export type { ExtractedIcon, IconDefinition };
@@ -31,7 +31,7 @@ export function parseCodepoints(text: string): IconDefinition[] {
   return icons;
 }
 
-export function createExtractor(fontBuffer: ArrayBuffer) {
+export function createExtractor(fontBuffer: ArrayBuffer, style: IconStyle = DEFAULT_ICON_STYLE) {
   const created = fontkit.create(new Uint8Array(fontBuffer));
   if (!('layout' in created) || !('getVariation' in created)) {
     throw new Error("Couldn't read the icon font. Try again.");
@@ -41,15 +41,15 @@ export function createExtractor(fontBuffer: ArrayBuffer) {
 
   const regularFont = font.getVariation({
     FILL: FONT_AXES.FILL_REGULAR,
-    GRAD: FONT_AXES.GRAD,
-    opsz: FONT_AXES.opsz,
-    wght: FONT_AXES.wght,
+    GRAD: style.grade,
+    opsz: style.size,
+    wght: style.weight,
   });
   const filledFont = font.getVariation({
     FILL: FONT_AXES.FILL_FILLED,
-    GRAD: FONT_AXES.GRAD,
-    opsz: FONT_AXES.opsz,
-    wght: FONT_AXES.wght,
+    GRAD: style.grade,
+    opsz: style.size,
+    wght: style.weight,
   });
 
   return {

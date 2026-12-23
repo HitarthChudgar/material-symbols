@@ -177,23 +177,23 @@
       .meta {
         display: flex;
         align-items: center;
-        gap: 8px;
-        min-height: 24px;
-        padding: 0 2px;
+        gap: 4px;
+        min-height: 28px;
+        padding: 0;
         color: var(--text-secondary);
       }
 
       .badge {
         display: inline-flex;
         align-items: center;
-        height: 18px;
+        height: 24px;
         padding: 0 6px;
         border-radius: 6px;
         background: color-mix(in srgb, var(--brand) 12%, var(--bg));
         color: var(--brand);
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 500;
-        line-height: 18px;
+        line-height: 24px;
         white-space: nowrap;
       }
 
@@ -202,11 +202,61 @@
         color: var(--text-onbrand);
       }
 
+      .badge-select {
+        position: relative;
+        padding: 0;
+        cursor: pointer;
+      }
+
+      .badge-select select {
+        appearance: none;
+        height: 24px;
+        min-width: 0;
+        padding: 0 16px 0 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 24px;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .badge-select::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        width: 0;
+        height: 0;
+        border-left: 3px solid transparent;
+        border-right: 3px solid transparent;
+        border-top: 3.5px solid currentColor;
+        transform: translateY(-35%);
+        pointer-events: none;
+      }
+
+      .badge-select select:disabled {
+        cursor: default;
+      }
+
+      .badge-select:has(select:disabled) {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      #style-reset {
+        flex: 0 0 auto;
+        margin-left: auto;
+        min-height: 24px;
+        padding: 0 4px;
+      }
+
       .previews {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        color: var(--icon);
+        display: none;
       }
 
       .preview {
@@ -226,9 +276,9 @@
       .specs {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
         min-width: 0;
-        overflow: hidden;
+        flex: 0 1 auto;
       }
 
       .section-head {
@@ -466,7 +516,8 @@
       }
 
       button:focus-visible,
-      .search:focus {
+      .search:focus,
+      .badge-select select:focus-visible {
         box-shadow: 0 0 0 1px var(--brand);
       }
 
@@ -509,6 +560,10 @@
           color: var(--text);
         }
 
+        .badge-select:hover:not(:has(select:disabled)) {
+          background: color-mix(in srgb, var(--brand) 20%, var(--bg));
+        }
+
         button.primary:hover:not(:disabled) {
           background: var(--brand-hover);
         }
@@ -526,6 +581,7 @@
         .check,
         .check svg,
         .mode button,
+        .badge-select,
         .scroll-thumb {
           transition-property: background-color, color, box-shadow, width, opacity, border-color, transform;
           transition-duration: 120ms;
@@ -606,10 +662,34 @@
           </div>
           <div class="specs">
             <span class="badge badge-filled">Rounded</span>
-            <span class="badge">24 px</span>
-            <span class="badge">400</span>
-            <span class="badge">−25</span>
+            <label class="badge badge-select">
+              <select id="style-size" aria-label="Size">
+                <option value="20">20 px</option>
+                <option value="24" selected>24 px</option>
+                <option value="40">40 px</option>
+                <option value="48">48 px</option>
+              </select>
+            </label>
+            <label class="badge badge-select">
+              <select id="style-weight" aria-label="Weight">
+                <option value="100">100</option>
+                <option value="200">200</option>
+                <option value="300">300</option>
+                <option value="400" selected>400</option>
+                <option value="500">500</option>
+                <option value="600">600</option>
+                <option value="700">700</option>
+              </select>
+            </label>
+            <label class="badge badge-select">
+              <select id="style-grade" aria-label="Grade">
+                <option value="-25" selected>−25</option>
+                <option value="0">0</option>
+                <option value="200">200</option>
+              </select>
+            </label>
           </div>
+          <button type="button" class="text-button" id="style-reset">Reset</button>
         </div>
         <div class="actions">
           <button type="button" class="ghost" id="cancel" hidden>Cancel</button>

@@ -177,23 +177,23 @@
       .meta {
         display: flex;
         align-items: center;
-        gap: 8px;
-        min-height: 24px;
-        padding: 0 2px;
+        gap: 4px;
+        min-height: 28px;
+        padding: 0;
         color: var(--text-secondary);
       }
 
       .badge {
         display: inline-flex;
         align-items: center;
-        height: 18px;
+        height: 24px;
         padding: 0 6px;
         border-radius: 6px;
         background: color-mix(in srgb, var(--brand) 12%, var(--bg));
         color: var(--brand);
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 500;
-        line-height: 18px;
+        line-height: 24px;
         white-space: nowrap;
       }
 
@@ -202,11 +202,61 @@
         color: var(--text-onbrand);
       }
 
+      .badge-select {
+        position: relative;
+        padding: 0;
+        cursor: pointer;
+      }
+
+      .badge-select select {
+        appearance: none;
+        height: 24px;
+        min-width: 0;
+        padding: 0 16px 0 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 24px;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .badge-select::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        width: 0;
+        height: 0;
+        border-left: 3px solid transparent;
+        border-right: 3px solid transparent;
+        border-top: 3.5px solid currentColor;
+        transform: translateY(-35%);
+        pointer-events: none;
+      }
+
+      .badge-select select:disabled {
+        cursor: default;
+      }
+
+      .badge-select:has(select:disabled) {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      #style-reset {
+        flex: 0 0 auto;
+        margin-left: auto;
+        min-height: 24px;
+        padding: 0 4px;
+      }
+
       .previews {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        color: var(--icon);
+        display: none;
       }
 
       .preview {
@@ -226,9 +276,9 @@
       .specs {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
         min-width: 0;
-        overflow: hidden;
+        flex: 0 1 auto;
       }
 
       .section-head {
@@ -466,7 +516,8 @@
       }
 
       button:focus-visible,
-      .search:focus {
+      .search:focus,
+      .badge-select select:focus-visible {
         box-shadow: 0 0 0 1px var(--brand);
       }
 
@@ -509,6 +560,10 @@
           color: var(--text);
         }
 
+        .badge-select:hover:not(:has(select:disabled)) {
+          background: color-mix(in srgb, var(--brand) 20%, var(--bg));
+        }
+
         button.primary:hover:not(:disabled) {
           background: var(--brand-hover);
         }
@@ -526,6 +581,7 @@
         .check,
         .check svg,
         .mode button,
+        .badge-select,
         .scroll-thumb {
           transition-property: background-color, color, box-shadow, width, opacity, border-color, transform;
           transition-duration: 120ms;
@@ -606,10 +662,34 @@
           </div>
           <div class="specs">
             <span class="badge badge-filled">Rounded</span>
-            <span class="badge">24 px</span>
-            <span class="badge">400</span>
-            <span class="badge">−25</span>
+            <label class="badge badge-select">
+              <select id="style-size" aria-label="Size">
+                <option value="20">20 px</option>
+                <option value="24" selected>24 px</option>
+                <option value="40">40 px</option>
+                <option value="48">48 px</option>
+              </select>
+            </label>
+            <label class="badge badge-select">
+              <select id="style-weight" aria-label="Weight">
+                <option value="100">100</option>
+                <option value="200">200</option>
+                <option value="300">300</option>
+                <option value="400" selected>400</option>
+                <option value="500">500</option>
+                <option value="600">600</option>
+                <option value="700">700</option>
+              </select>
+            </label>
+            <label class="badge badge-select">
+              <select id="style-grade" aria-label="Grade">
+                <option value="-25" selected>−25</option>
+                <option value="0">0</option>
+                <option value="200">200</option>
+              </select>
+            </label>
           </div>
+          <button type="button" class="text-button" id="style-reset">Reset</button>
         </div>
         <div class="actions">
           <button type="button" class="ghost" id="cancel" hidden>Cancel</button>
@@ -9289,13 +9369,63 @@
   var SVG_BASE_URL = "https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web";
   var FONT_AXES = {
     FILL_REGULAR: 0,
-    FILL_FILLED: 1,
-    GRAD: -25,
-    opsz: 24,
-    wght: 400
+    FILL_FILLED: 1
   };
+  var ICON_SIZES = [20, 24, 40, 48];
+  var ICON_WEIGHTS = [100, 200, 300, 400, 500, 600, 700];
+  var ICON_GRADES = [-25, 0, 200];
+  var DEFAULT_ICON_STYLE = {
+    size: 24,
+    weight: 400,
+    grade: -25
+  };
+  var ICON_SIZE = DEFAULT_ICON_STYLE.size;
   var FONT_UNITS_PER_EM = 960;
   var GENERATE_CHECK_ICON = "home";
+  function isIconSize(value) {
+    return ICON_SIZES.includes(value);
+  }
+  function isIconWeight(value) {
+    return ICON_WEIGHTS.includes(value);
+  }
+  function isIconGrade(value) {
+    return ICON_GRADES.includes(value);
+  }
+  function normalizeIconStyle(value) {
+    const size = value?.size;
+    const weight = value?.weight;
+    const grade = value?.grade;
+    return {
+      size: typeof size === "number" && isIconSize(size) ? size : DEFAULT_ICON_STYLE.size,
+      weight: typeof weight === "number" && isIconWeight(weight) ? weight : DEFAULT_ICON_STYLE.weight,
+      grade: typeof grade === "number" && isIconGrade(grade) ? grade : DEFAULT_ICON_STYLE.grade
+    };
+  }
+  function styleKey(style) {
+    return `${style.size},${style.weight},${style.grade}`;
+  }
+  function stylesMatch(left, right) {
+    return styleKey(left) === styleKey(right);
+  }
+  function isDefaultStyle(style) {
+    return stylesMatch(style, DEFAULT_ICON_STYLE);
+  }
+  function officialSvgFile(name, filled, style) {
+    const parts = [];
+    if (style.weight !== 400) {
+      parts.push(`wght${style.weight}`);
+    }
+    if (style.grade === -25) {
+      parts.push("gradN25");
+    } else if (style.grade !== 0) {
+      parts.push(`grad${style.grade}`);
+    }
+    if (filled) {
+      parts.push("fill1");
+    }
+    const modifiers = parts.length > 0 ? `_${parts.join("")}` : "";
+    return `${name}${modifiers}_${style.size}px.svg`;
+  }
 
   // node_modules/fflate/esm/browser.js
   var u8 = Uint8Array;
@@ -46601,7 +46731,7 @@
     icons.sort((a, b) => a.name.localeCompare(b.name));
     return icons;
   }
-  function createExtractor(fontBuffer) {
+  function createExtractor(fontBuffer, style = DEFAULT_ICON_STYLE) {
     const created = create(new Uint8Array(fontBuffer));
     if (!("layout" in created) || !("getVariation" in created)) {
       throw new Error("Couldn't read the icon font. Try again.");
@@ -46610,15 +46740,15 @@
     assertMaterialSymbolsFont(font);
     const regularFont = font.getVariation({
       FILL: FONT_AXES.FILL_REGULAR,
-      GRAD: FONT_AXES.GRAD,
-      opsz: FONT_AXES.opsz,
-      wght: FONT_AXES.wght
+      GRAD: style.grade,
+      opsz: style.size,
+      wght: style.weight
     });
     const filledFont = font.getVariation({
       FILL: FONT_AXES.FILL_FILLED,
-      GRAD: FONT_AXES.GRAD,
-      opsz: FONT_AXES.opsz,
-      wght: FONT_AXES.wght
+      GRAD: style.grade,
+      opsz: style.size,
+      wght: style.weight
     });
     return {
       extract(icon, category, description = "") {
@@ -46765,14 +46895,14 @@
   // src/validate.ts
   var RASTER_SIZE = 128;
   var MAX_MISMATCH_RATIO = 0.01;
-  async function validateExtractedGeometry(extract, onProgress) {
+  async function validateExtractedGeometry(extract, style = DEFAULT_ICON_STYLE, onProgress) {
     onProgress?.("Checking the icons\u2026");
     const extracted = extract(GENERATE_CHECK_ICON);
-    await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath);
-    await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath);
+    await compareAgainstOfficial(GENERATE_CHECK_ICON, false, extracted.regularPath, style);
+    await compareAgainstOfficial(GENERATE_CHECK_ICON, true, extracted.filledPath, style);
   }
-  async function compareAgainstOfficial(name, filled, extractedPath) {
-    const file = filled ? `${name}_gradN25fill1_24px.svg` : `${name}_gradN25_24px.svg`;
+  async function compareAgainstOfficial(name, filled, extractedPath, style) {
+    const file = officialSvgFile(name, filled, style);
     const url = `${SVG_BASE_URL}/${name}/materialsymbolsrounded/${file}`;
     const response = await fetch(url);
     if (!response.ok) {
@@ -46841,6 +46971,10 @@
   var progressEl = document.getElementById("progress");
   var progressBar = document.getElementById("progress-bar");
   var statusEl = document.getElementById("status");
+  var styleSizeSelect = document.getElementById("style-size");
+  var styleWeightSelect = document.getElementById("style-weight");
+  var styleGradeSelect = document.getElementById("style-grade");
+  var styleResetButton = document.getElementById("style-reset");
   var SEARCH_LIMIT = 200;
   var SEARCH_DEBOUNCE_MS = 100;
   var BATCH_SIZE = 40;
@@ -46854,6 +46988,7 @@
   var selected = new Set(CATEGORY_IDS);
   var selectedIcons = /* @__PURE__ */ new Set();
   var searchQuery = "";
+  var currentStyle = { ...DEFAULT_ICON_STYLE };
   var categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
   var tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
   var counts = countByCategory(categoryIndex);
@@ -46864,11 +46999,13 @@
     metadataText: void 0,
     siteTagsText: void 0,
     icons: null,
-    extractor: null
+    extractor: null,
+    extractorKey: null
   };
   bindOverlayScroll(categoriesEl, categoriesThumb);
   bindOverlayScroll(resultsEl, resultsThumb);
   renderMode();
+  syncStyleControls();
   setUiState("idle");
   post({ type: "ready" });
   modeCategoriesButton.onclick = () => setMode("categories");
@@ -46918,6 +47055,14 @@
     window.clearTimeout(searchTimer);
     renderSearchResults();
     searchInput.focus();
+  };
+  styleSizeSelect.onchange = () => updateStyleFromControls();
+  styleWeightSelect.onchange = () => updateStyleFromControls();
+  styleGradeSelect.onchange = () => updateStyleFromControls();
+  styleResetButton.onclick = () => {
+    if (busy) return;
+    currentStyle = { ...DEFAULT_ICON_STYLE };
+    syncStyleControls();
   };
   generateButton.onclick = () => {
     if (busy || selectedIconCount() === 0) {
@@ -46974,7 +47119,7 @@
     setProgress(sourceCache.fontBuffer ? "Getting icons ready\u2026" : "Downloading icons\u2026", 0, 1);
     try {
       const ready = waitForPluginMessage(["generate-ready"]);
-      post({ type: "prepare-generate" });
+      post({ type: "prepare-generate", style: currentStyle });
       const sources = await loadSources();
       throwIfCancelled();
       setProgress("Getting icons ready\u2026", 1, 1);
@@ -46995,7 +47140,7 @@
       }
       const existingNames = new Set(prepared.existingNames);
       throwIfCancelled();
-      post({ type: "generate-start", total: icons.length });
+      post({ type: "generate-start", total: icons.length, style: currentStyle });
       await waitForPluginMessage(["progress"]);
       throwIfCancelled();
       const missing = icons.filter((icon) => !existingNames.has(icon.name));
@@ -47022,7 +47167,7 @@
             regularPath: extracted.regularPath,
             filledPath: extracted.filledPath
           };
-        }, (message) => setProgress(message, 1, 1));
+        }, currentStyle, (message) => setProgress(message, 1, 1));
         throwIfCancelled();
         for (let i2 = 0; i2 < missing.length; i2 += BATCH_SIZE) {
           throwIfCancelled();
@@ -47064,15 +47209,35 @@
     };
   }
   async function getExtractor() {
-    if (sourceCache.extractor) {
+    const key = styleKey(currentStyle);
+    if (sourceCache.extractor && sourceCache.extractorKey === key) {
       return sourceCache.extractor;
     }
     if (!sourceCache.fontBuffer) {
       setProgress("Downloading icons\u2026", 0, 1);
       sourceCache.fontBuffer = await downloadBuffer(FONT_URL);
     }
-    sourceCache.extractor = createExtractor(sourceCache.fontBuffer);
+    sourceCache.extractor = createExtractor(sourceCache.fontBuffer, currentStyle);
+    sourceCache.extractorKey = key;
     return sourceCache.extractor;
+  }
+  function updateStyleFromControls() {
+    if (busy) {
+      syncStyleControls();
+      return;
+    }
+    currentStyle = normalizeIconStyle({
+      size: Number(styleSizeSelect.value),
+      weight: Number(styleWeightSelect.value),
+      grade: Number(styleGradeSelect.value)
+    });
+    syncStyleControls();
+  }
+  function syncStyleControls() {
+    styleSizeSelect.value = String(currentStyle.size);
+    styleWeightSelect.value = String(currentStyle.weight);
+    styleGradeSelect.value = String(currentStyle.grade);
+    styleResetButton.disabled = busy || isDefaultStyle(currentStyle);
   }
   function applyLiveIndexes(availableIcons, metadataText, siteTagsText) {
     let listsChanged = false;
@@ -47440,6 +47605,10 @@
     modeSearchButton.disabled = generating;
     searchInput.disabled = generating;
     searchQueryClearButton.disabled = generating;
+    styleSizeSelect.disabled = generating;
+    styleWeightSelect.disabled = generating;
+    styleGradeSelect.disabled = generating;
+    styleResetButton.disabled = generating || isDefaultStyle(currentStyle);
     cancelButton.hidden = !generating;
     cancelButton.disabled = false;
     progressEl.hidden = !generating;

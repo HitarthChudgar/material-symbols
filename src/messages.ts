@@ -22,13 +22,19 @@ export function isExtractedIcon(icon: ImportIcon): icon is ExtractedIcon {
   return 'regularPath' in icon && 'filledPath' in icon;
 }
 
+export type IconStyleMessage = {
+  size: number;
+  weight: number;
+  grade: number;
+};
+
 export type UiToPluginMessage =
   | { type: 'ready' }
   | { type: 'resize'; height: number }
   | { type: 'settings'; categories: string[]; mode: 'categories' | 'search' }
   | { type: 'ui-progress'; label: string; current: number; total: number }
-  | { type: 'prepare-generate' }
-  | { type: 'generate-start'; total: number }
+  | { type: 'prepare-generate'; style: IconStyleMessage }
+  | { type: 'generate-start'; total: number; style: IconStyleMessage }
   | { type: 'import-batch'; icons: ImportIcon[] }
   | { type: 'import-complete' }
   | { type: 'cancel-generate' }

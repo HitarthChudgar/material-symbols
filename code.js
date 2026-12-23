@@ -28,9 +28,18 @@
 
   // src/config.ts
   var PAGE_NAME = "Material Symbols Rounded";
-  var ICON_SIZE = 24;
+  var ICON_SIZES = [20, 24, 40, 48];
+  var ICON_WEIGHTS = [100, 200, 300, 400, 500, 600, 700];
+  var ICON_GRADES = [-25, 0, 200];
+  var DEFAULT_ICON_STYLE = {
+    size: 24,
+    weight: 400,
+    grade: -25
+  };
+  var ICON_SIZE = DEFAULT_ICON_STYLE.size;
   var PLUGIN_DATA_KEY = "materialSymbolsRounded";
   var PLUGIN_CATEGORY_KEY = "materialSymbolsCategory";
+  var PLUGIN_STYLE_KEY = "materialSymbolsStyle";
   var STORAGE_KEY = "materialSymbols.selectedCategories";
   var MODE_STORAGE_KEY = "materialSymbols.mode";
   var GRID = {
@@ -39,12 +48,51 @@
     originY: 48,
     sectionPad: 40,
     sectionGap: 64,
-    setWidth: 56,
-    setHeight: 24,
     gapX: 28,
     gapY: 28,
     variantGap: 8
   };
+  function isIconSize(value) {
+    return ICON_SIZES.includes(value);
+  }
+  function isIconWeight(value) {
+    return ICON_WEIGHTS.includes(value);
+  }
+  function isIconGrade(value) {
+    return ICON_GRADES.includes(value);
+  }
+  function normalizeIconStyle(value) {
+    const size = value?.size;
+    const weight = value?.weight;
+    const grade = value?.grade;
+    return {
+      size: typeof size === "number" && isIconSize(size) ? size : DEFAULT_ICON_STYLE.size,
+      weight: typeof weight === "number" && isIconWeight(weight) ? weight : DEFAULT_ICON_STYLE.weight,
+      grade: typeof grade === "number" && isIconGrade(grade) ? grade : DEFAULT_ICON_STYLE.grade
+    };
+  }
+  function styleKey(style) {
+    return `${style.size},${style.weight},${style.grade}`;
+  }
+  function parseStyleKey(value) {
+    const [sizeText, weightText, gradeText] = value.split(",");
+    const size = Number(sizeText);
+    const weight = Number(weightText);
+    const grade = Number(gradeText);
+    if (!isIconSize(size) || !isIconWeight(weight) || !isIconGrade(grade)) {
+      return null;
+    }
+    return { size, weight, grade };
+  }
+  function stylesMatch(left, right) {
+    return styleKey(left) === styleKey(right);
+  }
+  function componentSetSize(size) {
+    return {
+      width: size * 2 + GRID.variantGap,
+      height: size
+    };
+  }
 
   // src/messages.ts
   function isExtractedIcon(icon) {
@@ -99,6 +147,7 @@
       if (message.type === "prepare-generate") {
         const page = await getOrCreatePage();
         await figma.setCurrentPageAsync(page);
+        const style = normalizeIconStyle(message.style);
         run = {
           imported: 0,
           skipped: 0,
@@ -106,13 +155,14 @@
           cancelled: false,
           migrated: false,
           page,
+          style,
           existing: indexExistingIcons(page),
           sections: indexSections(page)
         };
         run.migrated = migrateLooseIcons(run);
         post({
           type: "generate-ready",
-          existingNames: [...run.existing.keys()]
+          existingNames: matchingStyleNames(run)
         });
         return;
       }
@@ -123,6 +173,7 @@
           return;
         }
         current.total = message.total;
+        current.style = normalizeIconStyle(message.style);
         notifyProgress("Setting up the page\u2026", 0, current.total);
         post({
           type: "progress",
@@ -246,9 +297,21 @@
     }
     return loose.length > 0;
   }
+  function matchingStyleNames(current) {
+    const names = [];
+    for (const [name, node] of current.existing) {
+      if (stylesMatch(readIconStyle(node), current.style)) {
+        names.push(name);
+      }
+    }
+    return names;
+  }
+  function readIconStyle(node) {
+    return parseStyleKey(node.getPluginData(PLUGIN_STYLE_KEY)) ?? DEFAULT_ICON_STYLE;
+  }
   function importIcon(current, icon) {
     const existing = current.existing.get(icon.name);
-    if (existing) {
+    if (existing && stylesMatch(readIconStyle(existing), current.style)) {
       current.skipped += 1;
       updateIconDescription(existing, icon);
       return;
@@ -256,6 +319,9 @@
     if (!isExtractedIcon(icon)) {
       current.skipped += 1;
       return;
+    }
+    if (existing) {
+      existing.remove();
     }
     const created = createIconComponentSet(current, icon);
     current.existing.set(icon.name, created);
@@ -265,8 +331,8 @@
     node.description = icon.description;
   }
   function createIconComponentSet(current, icon) {
-    const regular = createVariantComponent(icon.name, false, icon.regularPath);
-    const filled = createVariantComponent(icon.name, true, icon.filledPath);
+    const regular = createVariantComponent(icon.name, false, icon.regularPath, current.style.size);
+    const filled = createVariantComponent(icon.name, true, icon.filledPath, current.style.size);
     const section = getOrCreateSection(current, icon.category);
     section.appendChild(regular);
     section.appendChild(filled);
@@ -275,12 +341,13 @@
     componentSet.description = icon.description;
     componentSet.setPluginData(PLUGIN_DATA_KEY, icon.name);
     componentSet.setPluginData(PLUGIN_CATEGORY_KEY, icon.category);
-    layoutFilledVariants(componentSet);
+    componentSet.setPluginData(PLUGIN_STYLE_KEY, styleKey(current.style));
+    layoutFilledVariants(componentSet, current.style.size);
     return componentSet;
   }
-  function createVariantComponent(iconName, filled, pathData) {
+  function createVariantComponent(iconName, filled, pathData, size) {
     const svg = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 -960 960 960" fill="none">',
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 -960 960 960" fill="none">`,
       `<path d="${escapeXml(pathData)}" fill="#1C1B1F"/>`,
       "</svg>"
     ].join("");
@@ -289,7 +356,7 @@
     const component = figma.createComponentFromNode(importedNode);
     component.name = filled ? "filled=True" : "filled=False";
     component.fills = [];
-    component.resizeWithoutConstraints(ICON_SIZE, ICON_SIZE);
+    component.resizeWithoutConstraints(size, size);
     component.clipsContent = false;
     component.setPluginData(PLUGIN_DATA_KEY, iconName);
     for (const child of component.findAll()) {
@@ -324,18 +391,19 @@
           variant.name = "filled=True";
         }
       }
-      layoutFilledVariants(node);
+      layoutFilledVariants(node, readIconStyle(node).size);
     }
   }
-  function layoutFilledVariants(componentSet) {
+  function layoutFilledVariants(componentSet, size) {
     for (const variant of componentSet.children) {
       if (variant.type !== "COMPONENT") {
         continue;
       }
       variant.y = 0;
-      variant.x = variant.name === "filled=True" ? ICON_SIZE + GRID.variantGap : 0;
+      variant.x = variant.name === "filled=True" ? size + GRID.variantGap : 0;
     }
-    componentSet.resizeWithoutConstraints(GRID.setWidth, GRID.setHeight);
+    const bounds = componentSetSize(size);
+    componentSet.resizeWithoutConstraints(bounds.width, bounds.height);
   }
   function layoutLibrary(current) {
     migrateLooseIcons(current);
@@ -357,16 +425,18 @@
         current.sections.delete(label);
         continue;
       }
+      const columnWidth = Math.max(...sets.map((set) => set.width));
+      const rowHeight = Math.max(...sets.map((set) => set.height));
       sets.forEach((set, index) => {
         const column = index % GRID.columns;
         const row = Math.floor(index / GRID.columns);
-        set.x = GRID.sectionPad + column * (GRID.setWidth + GRID.gapX);
-        set.y = GRID.sectionPad + row * (GRID.setHeight + GRID.gapY);
+        set.x = GRID.sectionPad + column * (columnWidth + GRID.gapX);
+        set.y = GRID.sectionPad + row * (rowHeight + GRID.gapY);
       });
       const columns = Math.min(GRID.columns, sets.length);
       const rows = Math.ceil(sets.length / GRID.columns);
-      const width = GRID.sectionPad * 2 + columns * GRID.setWidth + Math.max(0, columns - 1) * GRID.gapX;
-      const height = GRID.sectionPad * 2 + rows * GRID.setHeight + Math.max(0, rows - 1) * GRID.gapY;
+      const width = GRID.sectionPad * 2 + columns * columnWidth + Math.max(0, columns - 1) * GRID.gapX;
+      const height = GRID.sectionPad * 2 + rows * rowHeight + Math.max(0, rows - 1) * GRID.gapY;
       section.resizeWithoutConstraints(width, height);
       section.x = GRID.originX;
       section.y = y;

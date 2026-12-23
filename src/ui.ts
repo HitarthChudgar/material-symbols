@@ -8,7 +8,18 @@ import {
   displayCategory,
   parseMetadata,
 } from './categories';
-import { CODEPOINTS_URL, FONT_URL, METADATA_URL, SITE_TAGS_FAMILY, SITE_TAGS_URL } from './config';
+import {
+  CODEPOINTS_URL,
+  DEFAULT_ICON_STYLE,
+  FONT_URL,
+  METADATA_URL,
+  SITE_TAGS_FAMILY,
+  SITE_TAGS_URL,
+  isDefaultStyle,
+  normalizeIconStyle,
+  styleKey,
+  type IconStyle,
+} from './config';
 import { createExtractor, parseCodepoints, type ExtractedIcon, type IconDefinition } from './extract';
 import type { DescriptionUpdate, PluginToUiMessage, UiToPluginMessage } from './messages';
 import { buildTagIndex, parseSiteTags } from './tags';
@@ -37,6 +48,10 @@ const modeSearchButton = document.getElementById('mode-search') as HTMLButtonEle
 const progressEl = document.getElementById('progress') as HTMLDivElement;
 const progressBar = document.getElementById('progress-bar') as HTMLDivElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
+const styleSizeSelect = document.getElementById('style-size') as HTMLSelectElement;
+const styleWeightSelect = document.getElementById('style-weight') as HTMLSelectElement;
+const styleGradeSelect = document.getElementById('style-grade') as HTMLSelectElement;
+const styleResetButton = document.getElementById('style-reset') as HTMLButtonElement;
 
 type UiState = 'idle' | 'generating';
 type Mode = 'categories' | 'search';
@@ -49,6 +64,7 @@ type SourceCache = {
   siteTagsText: string | null | undefined;
   icons: IconDefinition[] | null;
   extractor: Extractor | null;
+  extractorKey: string | null;
 };
 
 type PluginWaiter = {
@@ -71,6 +87,7 @@ let searchTimer = 0;
 let selected = new Set(CATEGORY_IDS);
 let selectedIcons = new Set<string>();
 let searchQuery = '';
+let currentStyle: IconStyle = { ...DEFAULT_ICON_STYLE };
 let categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
 let tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
 let counts = countByCategory(categoryIndex);
@@ -82,11 +99,13 @@ const sourceCache: SourceCache = {
   siteTagsText: undefined,
   icons: null,
   extractor: null,
+  extractorKey: null,
 };
 
 bindOverlayScroll(categoriesEl, categoriesThumb);
 bindOverlayScroll(resultsEl, resultsThumb);
 renderMode();
+syncStyleControls();
 setUiState('idle');
 post({ type: 'ready' });
 
@@ -143,6 +162,15 @@ searchQueryClearButton.onclick = () => {
   window.clearTimeout(searchTimer);
   renderSearchResults();
   searchInput.focus();
+};
+
+styleSizeSelect.onchange = () => updateStyleFromControls();
+styleWeightSelect.onchange = () => updateStyleFromControls();
+styleGradeSelect.onchange = () => updateStyleFromControls();
+styleResetButton.onclick = () => {
+  if (busy) return;
+  currentStyle = { ...DEFAULT_ICON_STYLE };
+  syncStyleControls();
 };
 
 generateButton.onclick = () => {
@@ -210,7 +238,7 @@ async function run(): Promise<void> {
 
   try {
     const ready = waitForPluginMessage(['generate-ready']);
-    post({ type: 'prepare-generate' });
+    post({ type: 'prepare-generate', style: currentStyle });
 
     const sources = await loadSources();
     throwIfCancelled();
@@ -240,7 +268,7 @@ async function run(): Promise<void> {
     const existingNames = new Set(prepared.existingNames);
     throwIfCancelled();
 
-    post({ type: 'generate-start', total: icons.length });
+    post({ type: 'generate-start', total: icons.length, style: currentStyle });
     await waitForPluginMessage(['progress']);
     throwIfCancelled();
 
@@ -271,7 +299,7 @@ async function run(): Promise<void> {
           regularPath: extracted.regularPath,
           filledPath: extracted.filledPath,
         };
-      }, (message) => setProgress(message, 1, 1));
+      }, currentStyle, (message) => setProgress(message, 1, 1));
       throwIfCancelled();
 
       for (let i = 0; i < missing.length; i += BATCH_SIZE) {
@@ -324,15 +352,37 @@ async function loadSources(): Promise<{
 }
 
 async function getExtractor(): Promise<Extractor> {
-  if (sourceCache.extractor) {
+  const key = styleKey(currentStyle);
+  if (sourceCache.extractor && sourceCache.extractorKey === key) {
     return sourceCache.extractor;
   }
   if (!sourceCache.fontBuffer) {
     setProgress('Downloading icons…', 0, 1);
     sourceCache.fontBuffer = await downloadBuffer(FONT_URL);
   }
-  sourceCache.extractor = createExtractor(sourceCache.fontBuffer);
+  sourceCache.extractor = createExtractor(sourceCache.fontBuffer, currentStyle);
+  sourceCache.extractorKey = key;
   return sourceCache.extractor;
+}
+
+function updateStyleFromControls(): void {
+  if (busy) {
+    syncStyleControls();
+    return;
+  }
+  currentStyle = normalizeIconStyle({
+    size: Number(styleSizeSelect.value),
+    weight: Number(styleWeightSelect.value),
+    grade: Number(styleGradeSelect.value),
+  });
+  syncStyleControls();
+}
+
+function syncStyleControls(): void {
+  styleSizeSelect.value = String(currentStyle.size);
+  styleWeightSelect.value = String(currentStyle.weight);
+  styleGradeSelect.value = String(currentStyle.grade);
+  styleResetButton.disabled = busy || isDefaultStyle(currentStyle);
 }
 
 function applyLiveIndexes(
@@ -753,6 +803,10 @@ function setUiState(state: UiState): void {
   modeSearchButton.disabled = generating;
   searchInput.disabled = generating;
   searchQueryClearButton.disabled = generating;
+  styleSizeSelect.disabled = generating;
+  styleWeightSelect.disabled = generating;
+  styleGradeSelect.disabled = generating;
+  styleResetButton.disabled = generating || isDefaultStyle(currentStyle);
   cancelButton.hidden = !generating;
   cancelButton.disabled = false;
   progressEl.hidden = !generating;

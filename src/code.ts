@@ -2,13 +2,20 @@
 
 import { CATEGORIES, CATEGORY_IDS, displayCategory } from './categories';
 import {
+  DEFAULT_ICON_STYLE,
   GRID,
-  ICON_SIZE,
   PAGE_NAME,
   PLUGIN_CATEGORY_KEY,
   PLUGIN_DATA_KEY,
+  PLUGIN_STYLE_KEY,
   MODE_STORAGE_KEY,
   STORAGE_KEY,
+  componentSetSize,
+  normalizeIconStyle,
+  parseStyleKey,
+  styleKey,
+  stylesMatch,
+  type IconStyle,
 } from './config';
 import {
   isExtractedIcon,
@@ -28,6 +35,7 @@ type GenerateRun = {
   cancelled: boolean;
   migrated: boolean;
   page: PageNode;
+  style: IconStyle;
   existing: Map<string, ComponentSetNode>;
   sections: Map<string, SectionNode>;
 };
@@ -86,6 +94,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
     if (message.type === 'prepare-generate') {
       const page = await getOrCreatePage();
       await figma.setCurrentPageAsync(page);
+      const style = normalizeIconStyle(message.style);
       run = {
         imported: 0,
         skipped: 0,
@@ -93,13 +102,14 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         cancelled: false,
         migrated: false,
         page,
+        style,
         existing: indexExistingIcons(page),
         sections: indexSections(page),
       };
       run.migrated = migrateLooseIcons(run);
       post({
         type: 'generate-ready',
-        existingNames: [...run.existing.keys()],
+        existingNames: matchingStyleNames(run),
       });
       return;
     }
@@ -111,6 +121,7 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
         return;
       }
       current.total = message.total;
+      current.style = normalizeIconStyle(message.style);
       notifyProgress('Setting up the page…', 0, current.total);
       post({
         type: 'progress',
@@ -251,9 +262,23 @@ function migrateLooseIcons(current: GenerateRun): boolean {
   return loose.length > 0;
 }
 
+function matchingStyleNames(current: GenerateRun): string[] {
+  const names: string[] = [];
+  for (const [name, node] of current.existing) {
+    if (stylesMatch(readIconStyle(node), current.style)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+function readIconStyle(node: ComponentSetNode): IconStyle {
+  return parseStyleKey(node.getPluginData(PLUGIN_STYLE_KEY)) ?? DEFAULT_ICON_STYLE;
+}
+
 function importIcon(current: GenerateRun, icon: ImportIcon): void {
   const existing = current.existing.get(icon.name);
-  if (existing) {
+  if (existing && stylesMatch(readIconStyle(existing), current.style)) {
     current.skipped += 1;
     updateIconDescription(existing, icon);
     return;
@@ -261,6 +286,9 @@ function importIcon(current: GenerateRun, icon: ImportIcon): void {
   if (!isExtractedIcon(icon)) {
     current.skipped += 1;
     return;
+  }
+  if (existing) {
+    existing.remove();
   }
   const created = createIconComponentSet(current, icon);
   current.existing.set(icon.name, created);
@@ -272,8 +300,8 @@ function updateIconDescription(node: ComponentSetNode, icon: DescriptionUpdate):
 }
 
 function createIconComponentSet(current: GenerateRun, icon: ExtractedIcon): ComponentSetNode {
-  const regular = createVariantComponent(icon.name, false, icon.regularPath);
-  const filled = createVariantComponent(icon.name, true, icon.filledPath);
+  const regular = createVariantComponent(icon.name, false, icon.regularPath, current.style.size);
+  const filled = createVariantComponent(icon.name, true, icon.filledPath, current.style.size);
   const section = getOrCreateSection(current, icon.category);
 
   section.appendChild(regular);
@@ -284,8 +312,9 @@ function createIconComponentSet(current: GenerateRun, icon: ExtractedIcon): Comp
   componentSet.description = icon.description;
   componentSet.setPluginData(PLUGIN_DATA_KEY, icon.name);
   componentSet.setPluginData(PLUGIN_CATEGORY_KEY, icon.category);
+  componentSet.setPluginData(PLUGIN_STYLE_KEY, styleKey(current.style));
 
-  layoutFilledVariants(componentSet);
+  layoutFilledVariants(componentSet, current.style.size);
   return componentSet;
 }
 
@@ -293,9 +322,10 @@ function createVariantComponent(
   iconName: string,
   filled: boolean,
   pathData: string,
+  size: number,
 ): ComponentNode {
   const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 -960 960 960" fill="none">',
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 -960 960 960" fill="none">`,
     `<path d="${escapeXml(pathData)}" fill="#1C1B1F"/>`,
     '</svg>',
   ].join('');
@@ -306,7 +336,7 @@ function createVariantComponent(
   const component = figma.createComponentFromNode(importedNode);
   component.name = filled ? 'filled=True' : 'filled=False';
   component.fills = [];
-  component.resizeWithoutConstraints(ICON_SIZE, ICON_SIZE);
+  component.resizeWithoutConstraints(size, size);
   component.clipsContent = false;
   component.setPluginData(PLUGIN_DATA_KEY, iconName);
 
@@ -346,19 +376,20 @@ function normalizeFilledProperties(current: GenerateRun): void {
         variant.name = 'filled=True';
       }
     }
-    layoutFilledVariants(node);
+    layoutFilledVariants(node, readIconStyle(node).size);
   }
 }
 
-function layoutFilledVariants(componentSet: ComponentSetNode): void {
+function layoutFilledVariants(componentSet: ComponentSetNode, size: number): void {
   for (const variant of componentSet.children) {
     if (variant.type !== 'COMPONENT') {
       continue;
     }
     variant.y = 0;
-    variant.x = variant.name === 'filled=True' ? ICON_SIZE + GRID.variantGap : 0;
+    variant.x = variant.name === 'filled=True' ? size + GRID.variantGap : 0;
   }
-  componentSet.resizeWithoutConstraints(GRID.setWidth, GRID.setHeight);
+  const bounds = componentSetSize(size);
+  componentSet.resizeWithoutConstraints(bounds.width, bounds.height);
 }
 
 function layoutLibrary(current: GenerateRun): void {
@@ -388,19 +419,22 @@ function layoutLibrary(current: GenerateRun): void {
       continue;
     }
 
+    const columnWidth = Math.max(...sets.map((set) => set.width));
+    const rowHeight = Math.max(...sets.map((set) => set.height));
+
     sets.forEach((set, index) => {
       const column = index % GRID.columns;
       const row = Math.floor(index / GRID.columns);
-      set.x = GRID.sectionPad + column * (GRID.setWidth + GRID.gapX);
-      set.y = GRID.sectionPad + row * (GRID.setHeight + GRID.gapY);
+      set.x = GRID.sectionPad + column * (columnWidth + GRID.gapX);
+      set.y = GRID.sectionPad + row * (rowHeight + GRID.gapY);
     });
 
     const columns = Math.min(GRID.columns, sets.length);
     const rows = Math.ceil(sets.length / GRID.columns);
     const width =
-      GRID.sectionPad * 2 + columns * GRID.setWidth + Math.max(0, columns - 1) * GRID.gapX;
+      GRID.sectionPad * 2 + columns * columnWidth + Math.max(0, columns - 1) * GRID.gapX;
     const height =
-      GRID.sectionPad * 2 + rows * GRID.setHeight + Math.max(0, rows - 1) * GRID.gapY;
+      GRID.sectionPad * 2 + rows * rowHeight + Math.max(0, rows - 1) * GRID.gapY;
     section.resizeWithoutConstraints(width, height);
     section.x = GRID.originX;
     section.y = y;

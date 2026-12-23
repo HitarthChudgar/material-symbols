@@ -1,19 +1,9 @@
 import * as fontkit from 'fontkit';
 import type { Font } from 'fontkit';
 import { FONT_AXES } from './config';
+import type { ExtractedIcon, IconDefinition } from './messages';
 
-export type IconDefinition = {
-  name: string;
-  codePoint: number;
-};
-
-export type ExtractedIcon = {
-  name: string;
-  category: string;
-  description: string;
-  regularPath: string;
-  filledPath: string;
-};
+export type { ExtractedIcon, IconDefinition };
 
 export function parseCodepoints(text: string): IconDefinition[] {
   const icons: IconDefinition[] = [];

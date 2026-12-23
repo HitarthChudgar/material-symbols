@@ -46842,18 +46842,30 @@
   var progressBar = document.getElementById("progress-bar");
   var statusEl = document.getElementById("status");
   var SEARCH_LIMIT = 200;
+  var SEARCH_DEBOUNCE_MS = 100;
+  var BATCH_SIZE = 40;
   var ICON_NAMES = Object.keys(FALLBACK_CATEGORY_BY_ICON).sort((a, b) => a.localeCompare(b));
   var uiState = "idle";
   var mode = "categories";
   var busy = false;
   var cancelled = false;
   var lastProgressPost = 0;
+  var searchTimer = 0;
   var selected = new Set(CATEGORY_IDS);
   var selectedIcons = /* @__PURE__ */ new Set();
   var searchQuery = "";
   var categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
   var tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
   var counts = countByCategory(categoryIndex);
+  var pluginWaiters = [];
+  var sourceCache = {
+    fontBuffer: null,
+    codepointsText: null,
+    metadataText: void 0,
+    siteTagsText: void 0,
+    icons: null,
+    extractor: null
+  };
   bindOverlayScroll(categoriesEl, categoriesThumb);
   bindOverlayScroll(resultsEl, resultsThumb);
   renderMode();
@@ -46877,6 +46889,7 @@
   };
   searchSelectAllButton.onclick = () => {
     if (busy) return;
+    flushSearchRender();
     for (const name of currentSearchResults()) {
       selectedIcons.add(name);
     }
@@ -46892,13 +46905,17 @@
   searchInput.oninput = () => {
     searchQuery = searchInput.value;
     updateSearchClear();
-    renderSearchResults();
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      renderSearchResults();
+    }, SEARCH_DEBOUNCE_MS);
   };
   searchQueryClearButton.onclick = () => {
     if (busy) return;
     searchInput.value = "";
     searchQuery = "";
     updateSearchClear();
+    window.clearTimeout(searchTimer);
     renderSearchResults();
     searchInput.focus();
   };
@@ -46913,6 +46930,7 @@
     cancelled = true;
     cancelButton.disabled = true;
     setStatus("Stopping\u2026");
+    rejectPluginWaiters(new Error("cancelled"));
     post({ type: "cancel-generate" });
   };
   window.onmessage = (event) => {
@@ -46920,6 +46938,7 @@
     if (!message) {
       return;
     }
+    settlePluginWaiters(message);
     if (message.type === "init") {
       if (message.selectedCategories && message.selectedCategories.length > 0) {
         selected = new Set(message.selectedCategories.filter((id) => CATEGORY_IDS.includes(id)));
@@ -46952,79 +46971,66 @@
     busy = true;
     cancelled = false;
     setUiState("generating");
-    setProgress("Downloading icons\u2026", 0, 1);
+    setProgress(sourceCache.fontBuffer ? "Getting icons ready\u2026" : "Downloading icons\u2026", 0, 1);
     try {
-      const [fontBuffer, codepointsText, metadataText, siteTagsText] = await Promise.all([
-        downloadBuffer(FONT_URL),
-        downloadText(CODEPOINTS_URL),
-        downloadMetadata(),
-        downloadSiteTags()
-      ]);
+      const ready = waitForPluginMessage(["generate-ready"]);
+      post({ type: "prepare-generate" });
+      const sources = await loadSources();
       throwIfCancelled();
       setProgress("Getting icons ready\u2026", 1, 1);
-      const availableIcons = parseCodepoints(codepointsText);
+      const availableIcons = sources.icons;
       if (availableIcons.length === 0) {
         throw new Error("Couldn't load the icon list. Try again.");
       }
-      if (metadataText) {
-        const metadata = parseMetadata(metadataText);
-        categoryIndex = buildCategoryIndex(availableIcons, metadata);
-        counts = countByCategory(categoryIndex);
-        renderCategories();
-        renderSearchResults();
-        updateSummary();
-      }
-      if (siteTagsText) {
-        tagIndex = buildTagIndex(availableIcons, parseSiteTags(siteTagsText));
-      }
+      applyLiveIndexes(availableIcons, sources.metadataText, sources.siteTagsText);
       const icons = availableIcons.filter((icon) => isSelectedForGeneration(icon.name)).sort((a, b) => a.name.localeCompare(b.name));
       if (icons.length === 0) {
         throw new Error(
           mode === "search" ? "Select at least one icon." : "Select at least one category."
         );
       }
-      const catalog = {};
-      for (const icon of availableIcons) {
-        catalog[icon.name] = categoryIndex.get(icon.name) ?? "UI actions";
+      const prepared = await ready;
+      if (prepared.type !== "generate-ready") {
+        throw new Error("The icon page isn't ready. Try again.");
       }
-      post({ type: "generate-start", total: icons.length, catalog });
-      await waitForPluginSignal("progress");
+      const existingNames = new Set(prepared.existingNames);
       throwIfCancelled();
-      setProgress("Checking the icons\u2026", 1, 1);
-      const extractor = createExtractor(fontBuffer);
-      const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
-      await validateExtractedGeometry((name) => {
-        const icon = iconsByName.get(name);
-        if (!icon) {
-          throw new Error("Couldn't check the icons. Try again.");
-        }
-        const extracted = extractor.extract(
-          icon,
-          categoryIndex.get(name) ?? "UI actions",
-          iconDescription(name)
-        );
-        return {
-          regularPath: extracted.regularPath,
-          filledPath: extracted.filledPath
-        };
-      }, (message) => setProgress(message, 1, 1));
+      post({ type: "generate-start", total: icons.length });
+      await waitForPluginMessage(["progress"]);
       throwIfCancelled();
-      const extractedIcons = [];
-      for (let i2 = 0; i2 < icons.length; i2 += 1) {
+      const missing = icons.filter((icon) => !existingNames.has(icon.name));
+      const existing = icons.filter((icon) => existingNames.has(icon.name));
+      for (let i2 = 0; i2 < existing.length; i2 += BATCH_SIZE) {
         throwIfCancelled();
-        extractedIcons.push(extractIcon(extractor, icons[i2]));
-        if (i2 % 40 === 0 || i2 === icons.length - 1) {
-          setProgress("Drawing icons\u2026", i2 + 1, icons.length);
+        await sendImportBatch(existing.slice(i2, i2 + BATCH_SIZE).map(descriptionUpdate));
+      }
+      if (missing.length > 0) {
+        setProgress("Checking the icons\u2026", 1, 1);
+        const extractor = await getExtractor();
+        const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
+        await validateExtractedGeometry((name) => {
+          const icon = iconsByName.get(name);
+          if (!icon) {
+            throw new Error("Couldn't check the icons. Try again.");
+          }
+          const extracted = extractor.extract(
+            icon,
+            categoryIndex.get(name) ?? "UI actions",
+            iconDescription(name)
+          );
+          return {
+            regularPath: extracted.regularPath,
+            filledPath: extracted.filledPath
+          };
+        }, (message) => setProgress(message, 1, 1));
+        throwIfCancelled();
+        for (let i2 = 0; i2 < missing.length; i2 += BATCH_SIZE) {
+          throwIfCancelled();
+          const batch = missing.slice(i2, i2 + BATCH_SIZE).map((icon) => extractIcon(extractor, icon));
+          setProgress("Drawing icons\u2026", Math.min(i2 + batch.length, missing.length), missing.length);
+          await sendImportBatch(batch);
           await yieldToUi();
         }
-      }
-      const batchSize = 40;
-      for (let i2 = 0; i2 < extractedIcons.length; i2 += batchSize) {
-        throwIfCancelled();
-        const batch = extractedIcons.slice(i2, i2 + batchSize);
-        const done = waitForPluginSignal("batch-done");
-        post({ type: "import-batch", icons: batch });
-        await done;
       }
       post({ type: "import-complete" });
     } catch (error) {
@@ -47038,6 +47044,66 @@
       post({ type: "error", message });
       fail(message);
     }
+  }
+  async function loadSources() {
+    const [codepointsText, metadataText, siteTagsText] = await Promise.all([
+      sourceCache.codepointsText ?? downloadText(CODEPOINTS_URL),
+      sourceCache.metadataText !== void 0 ? sourceCache.metadataText : downloadMetadata(),
+      sourceCache.siteTagsText !== void 0 ? sourceCache.siteTagsText : downloadSiteTags()
+    ]);
+    sourceCache.codepointsText = codepointsText;
+    sourceCache.metadataText = metadataText;
+    sourceCache.siteTagsText = siteTagsText;
+    if (!sourceCache.icons) {
+      sourceCache.icons = parseCodepoints(codepointsText);
+    }
+    return {
+      icons: sourceCache.icons,
+      metadataText,
+      siteTagsText
+    };
+  }
+  async function getExtractor() {
+    if (sourceCache.extractor) {
+      return sourceCache.extractor;
+    }
+    if (!sourceCache.fontBuffer) {
+      setProgress("Downloading icons\u2026", 0, 1);
+      sourceCache.fontBuffer = await downloadBuffer(FONT_URL);
+    }
+    sourceCache.extractor = createExtractor(sourceCache.fontBuffer);
+    return sourceCache.extractor;
+  }
+  function applyLiveIndexes(availableIcons, metadataText, siteTagsText) {
+    let listsChanged = false;
+    if (metadataText) {
+      const metadata = parseMetadata(metadataText);
+      categoryIndex = buildCategoryIndex(availableIcons, metadata);
+      counts = countByCategory(categoryIndex);
+      listsChanged = true;
+    }
+    if (siteTagsText) {
+      tagIndex = buildTagIndex(availableIcons, parseSiteTags(siteTagsText));
+    }
+    if (listsChanged) {
+      renderCategories();
+      renderSearchResults();
+      updateSummary();
+    }
+  }
+  async function sendImportBatch(icons) {
+    if (icons.length === 0) {
+      return;
+    }
+    const done = waitForPluginMessage(["batch-done"]);
+    post({ type: "import-batch", icons });
+    await done;
+  }
+  function descriptionUpdate(icon) {
+    return {
+      name: icon.name,
+      description: iconDescription(icon.name)
+    };
   }
   function extractIcon(extractor, icon) {
     return extractor.extract(
@@ -47167,6 +47233,10 @@
     ].join("");
     return empty;
   }
+  function flushSearchRender() {
+    window.clearTimeout(searchTimer);
+    renderSearchResults();
+  }
   function currentSearchResults() {
     return rankedSearchResults().slice(0, SEARCH_LIMIT);
   }
@@ -47246,29 +47316,39 @@
   function persistSelection() {
     post({ type: "settings", categories: [...selected], mode });
   }
-  function waitForPluginSignal(type) {
+  function waitForPluginMessage(types2) {
     return new Promise((resolve, reject) => {
-      const handler = (event) => {
-        const message = event.data.pluginMessage;
-        if (!message) {
-          return;
-        }
-        if (cancelled || message.type === "cancelled") {
-          window.removeEventListener("message", handler);
-          reject(new Error("cancelled"));
-          return;
-        }
-        if (message.type === type) {
-          window.removeEventListener("message", handler);
-          resolve();
-        }
-        if (message.type === "error") {
-          window.removeEventListener("message", handler);
-          reject(new Error(message.message));
-        }
-      };
-      window.addEventListener("message", handler);
+      pluginWaiters.push({ types: types2, resolve, reject });
     });
+  }
+  function settlePluginWaiters(message) {
+    if (pluginWaiters.length === 0) {
+      return;
+    }
+    const remaining = [];
+    for (const waiter of pluginWaiters) {
+      if (cancelled || message.type === "cancelled") {
+        waiter.reject(new Error("cancelled"));
+        continue;
+      }
+      if (message.type === "error") {
+        waiter.reject(new Error(message.message));
+        continue;
+      }
+      if (waiter.types.includes(message.type)) {
+        waiter.resolve(message);
+        continue;
+      }
+      remaining.push(waiter);
+    }
+    pluginWaiters = remaining;
+  }
+  function rejectPluginWaiters(error) {
+    const waiters = pluginWaiters;
+    pluginWaiters = [];
+    for (const waiter of waiters) {
+      waiter.reject(error);
+    }
   }
   async function downloadBuffer(url) {
     const response = await fetch(url);
@@ -47368,10 +47448,16 @@
     if (state !== "generating") {
       progressBar.style.width = "0";
     }
-    renderMode();
+    setListsDisabled(generating);
     updateSummary();
     if (state === "idle") {
       clearStatus();
+    }
+  }
+  function setListsDisabled(disabled) {
+    const inputs = document.querySelectorAll(".row input");
+    for (let i2 = 0; i2 < inputs.length; i2 += 1) {
+      inputs[i2].disabled = disabled;
     }
   }
   function setProgress(label, current, total) {
@@ -47404,6 +47490,7 @@
   }
   function finishRun(state) {
     cancelled = false;
+    rejectPluginWaiters(new Error("cancelled"));
     setUiState(state);
   }
   function fail(message) {

@@ -1,4 +1,4 @@
-import type { IconDefinition } from './extract';
+import type { IconDefinition } from './messages';
 
 type TagGroup = [string[], string[]];
 

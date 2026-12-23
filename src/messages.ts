@@ -1,12 +1,35 @@
-import type { ExtractedIcon } from './extract';
+export type IconDefinition = {
+  name: string;
+  codePoint: number;
+};
+
+export type ExtractedIcon = {
+  name: string;
+  category: string;
+  description: string;
+  regularPath: string;
+  filledPath: string;
+};
+
+export type DescriptionUpdate = {
+  name: string;
+  description: string;
+};
+
+export type ImportIcon = ExtractedIcon | DescriptionUpdate;
+
+export function isExtractedIcon(icon: ImportIcon): icon is ExtractedIcon {
+  return 'regularPath' in icon && 'filledPath' in icon;
+}
 
 export type UiToPluginMessage =
   | { type: 'ready' }
   | { type: 'resize'; height: number }
   | { type: 'settings'; categories: string[]; mode: 'categories' | 'search' }
   | { type: 'ui-progress'; label: string; current: number; total: number }
-  | { type: 'generate-start'; total: number; catalog: Record<string, string> }
-  | { type: 'import-batch'; icons: ExtractedIcon[] }
+  | { type: 'prepare-generate' }
+  | { type: 'generate-start'; total: number }
+  | { type: 'import-batch'; icons: ImportIcon[] }
   | { type: 'import-complete' }
   | { type: 'cancel-generate' }
   | { type: 'cancel' }
@@ -18,6 +41,7 @@ export type PluginToUiMessage =
       selectedCategories: string[] | null;
       mode: 'categories' | 'search' | null;
     }
+  | { type: 'generate-ready'; existingNames: string[] }
   | { type: 'batch-done'; processed: number; total: number }
   | {
       type: 'progress';

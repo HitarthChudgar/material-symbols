@@ -1,4 +1,4 @@
-import type { IconDefinition } from './extract';
+import type { IconDefinition } from './messages';
 
 export type CategoryDefinition = {
   id: string;

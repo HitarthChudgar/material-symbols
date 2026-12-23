@@ -10,18 +10,29 @@ import {
   MODE_STORAGE_KEY,
   STORAGE_KEY,
 } from './config';
-import type { ExtractedIcon } from './extract';
-import type { PluginToUiMessage, UiToPluginMessage } from './messages';
+import {
+  isExtractedIcon,
+  type DescriptionUpdate,
+  type ExtractedIcon,
+  type ImportIcon,
+  type PluginToUiMessage,
+  type UiToPluginMessage,
+} from './messages';
 
 figma.showUI(__html__, { width: 280, height: 480, themeColors: true });
 
-let imported = 0;
-let skipped = 0;
-let total = 0;
-let cancelled = false;
-let page: PageNode | null = null;
-let existingNames = new Set<string>();
-let catalog: Record<string, string> = {};
+type GenerateRun = {
+  imported: number;
+  skipped: number;
+  total: number;
+  cancelled: boolean;
+  migrated: boolean;
+  page: PageNode;
+  existing: Map<string, ComponentSetNode>;
+  sections: Map<string, SectionNode>;
+};
+
+let run: GenerateRun | null = null;
 let notifyHandle: NotificationHandler | null = null;
 let lastNotifyAt = 0;
 
@@ -51,13 +62,16 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
     }
 
     if (message.type === 'cancel-generate') {
-      cancelled = true;
+      if (run) {
+        run.cancelled = true;
+      }
       clearNotify();
       post({ type: 'cancelled' });
       return;
     }
 
     if (message.type === 'error') {
+      resetRun();
       clearNotify();
       figma.notify(message.message, { error: true });
       post({ type: 'error', message: message.message });
@@ -69,94 +83,115 @@ figma.ui.onmessage = async (message: UiToPluginMessage) => {
       return;
     }
 
-    if (message.type === 'generate-start') {
-      cancelled = false;
-      imported = 0;
-      skipped = 0;
-      total = message.total;
-      catalog = message.catalog;
-      page = await getOrCreatePage();
+    if (message.type === 'prepare-generate') {
+      const page = await getOrCreatePage();
       await figma.setCurrentPageAsync(page);
-      existingNames = collectExistingIconNames(page);
-      migrateLooseIcons(page);
-      normalizeFilledProperties(page);
-      notifyProgress('Setting up the page…', 0, total);
+      run = {
+        imported: 0,
+        skipped: 0,
+        total: 0,
+        cancelled: false,
+        migrated: false,
+        page,
+        existing: indexExistingIcons(page),
+        sections: indexSections(page),
+      };
+      run.migrated = migrateLooseIcons(run);
+      post({
+        type: 'generate-ready',
+        existingNames: [...run.existing.keys()],
+      });
+      return;
+    }
+
+    if (message.type === 'generate-start') {
+      const current = requireRun();
+      if (current.cancelled) {
+        post({ type: 'cancelled' });
+        return;
+      }
+      current.total = message.total;
+      notifyProgress('Setting up the page…', 0, current.total);
       post({
         type: 'progress',
         label: 'Setting up the page…',
         current: 0,
-        total,
+        total: current.total,
       });
       return;
     }
 
     if (message.type === 'import-batch') {
-      if (cancelled) {
+      const current = requireRun();
+      if (current.cancelled) {
         post({ type: 'cancelled' });
         return;
       }
-      if (!page) {
-        throw new Error("The icon page isn't ready. Try again.");
-      }
 
       for (const icon of message.icons) {
-        if (cancelled) {
+        if (current.cancelled) {
           break;
         }
-        if (existingNames.has(icon.name)) {
-          skipped += 1;
-          updateIconDescription(page, icon);
-          continue;
-        }
-        createIconComponentSet(page, icon);
-        existingNames.add(icon.name);
-        imported += 1;
+        importIcon(current, icon);
       }
 
-      const processed = imported + skipped;
-      notifyProgress('Adding icons…', processed, total);
+      const processed = current.imported + current.skipped;
+      notifyProgress('Adding icons…', processed, current.total);
       post({
         type: 'batch-done',
         processed,
-        total,
+        total: current.total,
       });
       return;
     }
 
     if (message.type === 'import-complete') {
-      if (cancelled) {
+      const current = requireRun();
+      if (current.cancelled) {
         post({ type: 'cancelled' });
         return;
       }
-      if (!page) {
-        throw new Error("The icon page isn't ready. Try again.");
-      }
 
-      layoutLibrary(page);
-      await figma.setCurrentPageAsync(page);
-      const sections = page.children.filter((node) => node.type === 'SECTION');
-      if (sections.length > 0) {
-        figma.viewport.scrollAndZoomIntoView(sections.slice(0, 3));
+      if (current.imported > 0 || current.migrated) {
+        layoutLibrary(current);
+        await figma.setCurrentPageAsync(current.page);
+        const sections = current.page.children.filter((node) => node.type === 'SECTION');
+        if (sections.length > 0) {
+          figma.viewport.scrollAndZoomIntoView(sections.slice(0, 3));
+        }
       }
 
       clearNotify();
-      figma.notify(completeMessage(imported, skipped));
+      figma.notify(completeMessage(current.imported, current.skipped));
       figma.commitUndo();
 
       post({
         type: 'complete',
-        imported,
-        skipped,
-        total,
+        imported: current.imported,
+        skipped: current.skipped,
+        total: current.total,
       });
+      resetRun();
     }
   } catch (error) {
     const messageText = error instanceof Error ? error.message : "Couldn't add the icons. Try again.";
+    resetRun();
     clearNotify();
     figma.notify(messageText, { error: true });
     post({ type: 'error', message: messageText });
   }
 };
+
+function requireRun(): GenerateRun {
+  if (!run) {
+    throw new Error("The icon page isn't ready. Try again.");
+  }
+  return run;
+}
+
+function resetRun(): void {
+  run = null;
+}
 
 async function readSelectedCategories(): Promise<string[] | null> {
   const stored = await figma.clientStorage.getAsync(STORAGE_KEY);
@@ -184,39 +219,62 @@ async function getOrCreatePage(): Promise<PageNode> {
   return created;
 }
 
-function collectExistingIconNames(targetPage: PageNode): Set<string> {
-  const names = new Set<string>();
+function indexExistingIcons(targetPage: PageNode): Map<string, ComponentSetNode> {
+  const existing = new Map<string, ComponentSetNode>();
   for (const node of targetPage.findAll((child) => child.type === 'COMPONENT_SET')) {
-    names.add(node.name);
+    if (node.type === 'COMPONENT_SET') {
+      existing.set(node.name, node);
+    }
   }
-  return names;
+  return existing;
 }
 
-function migrateLooseIcons(targetPage: PageNode): void {
-  const loose = targetPage.children.filter(
+function indexSections(targetPage: PageNode): Map<string, SectionNode> {
+  const sections = new Map<string, SectionNode>();
+  for (const node of targetPage.children) {
+    if (node.type === 'SECTION') {
+      sections.set(node.name, node);
+    }
+  }
+  return sections;
+}
+
+function migrateLooseIcons(current: GenerateRun): boolean {
+  const loose = current.page.children.filter(
     (node): node is ComponentSetNode => node.type === 'COMPONENT_SET',
   );
   for (const set of loose) {
-    const category =
-      catalog[set.name] || set.getPluginData(PLUGIN_CATEGORY_KEY) || 'UI actions';
-    getOrCreateSection(targetPage, category).appendChild(set);
+    const category = set.getPluginData(PLUGIN_CATEGORY_KEY) || 'UI actions';
+    getOrCreateSection(current, category).appendChild(set);
+    current.existing.set(set.name, set);
   }
+  return loose.length > 0;
 }
 
-function updateIconDescription(targetPage: PageNode, icon: ExtractedIcon): void {
-  for (const node of targetPage.findAll(
-    (child) => child.type === 'COMPONENT_SET' && child.name === icon.name,
-  )) {
-    if (node.type === 'COMPONENT_SET') {
-      node.description = icon.description;
-    }
+function importIcon(current: GenerateRun, icon: ImportIcon): void {
+  const existing = current.existing.get(icon.name);
+  if (existing) {
+    current.skipped += 1;
+    updateIconDescription(existing, icon);
+    return;
   }
+  if (!isExtractedIcon(icon)) {
+    current.skipped += 1;
+    return;
+  }
+  const created = createIconComponentSet(current, icon);
+  current.existing.set(icon.name, created);
+  current.imported += 1;
 }
 
-function createIconComponentSet(targetPage: PageNode, icon: ExtractedIcon): void {
+function updateIconDescription(node: ComponentSetNode, icon: DescriptionUpdate): void {
+  node.description = icon.description;
+}
+
+function createIconComponentSet(current: GenerateRun, icon: ExtractedIcon): ComponentSetNode {
   const regular = createVariantComponent(icon.name, false, icon.regularPath);
   const filled = createVariantComponent(icon.name, true, icon.filledPath);
-  const section = getOrCreateSection(targetPage, icon.category);
+  const section = getOrCreateSection(current, icon.category);
 
   section.appendChild(regular);
   section.appendChild(filled);
@@ -228,6 +286,7 @@ function createIconComponentSet(targetPage: PageNode, icon: ExtractedIcon): void
   componentSet.setPluginData(PLUGIN_CATEGORY_KEY, icon.category);
 
   layoutFilledVariants(componentSet);
+  return componentSet;
 }
 
 function createVariantComponent(
@@ -260,26 +319,22 @@ function createVariantComponent(
   return component;
 }
 
-function getOrCreateSection(targetPage: PageNode, category: string): SectionNode {
+function getOrCreateSection(current: GenerateRun, category: string): SectionNode {
   const label = displayCategory(category);
-  const existing = targetPage.children.find(
-    (node): node is SectionNode => node.type === 'SECTION' && node.name === label,
-  );
+  const existing = current.sections.get(label);
   if (existing) {
     return existing;
   }
 
   const section = figma.createSection();
   section.name = label;
-  targetPage.appendChild(section);
+  current.page.appendChild(section);
+  current.sections.set(label, section);
   return section;
 }
 
-function normalizeFilledProperties(targetPage: PageNode): void {
-  for (const node of targetPage.findAll((child) => child.type === 'COMPONENT_SET')) {
-    if (node.type !== 'COMPONENT_SET') {
-      continue;
-    }
+function normalizeFilledProperties(current: GenerateRun): void {
+  for (const node of current.existing.values()) {
     for (const variant of node.children) {
       if (variant.type !== 'COMPONENT') {
         continue;
@@ -306,9 +361,10 @@ function layoutFilledVariants(componentSet: ComponentSetNode): void {
   componentSet.resizeWithoutConstraints(GRID.setWidth, GRID.setHeight);
 }
 
-function layoutLibrary(targetPage: PageNode): void {
-  migrateLooseIcons(targetPage);
-  normalizeFilledProperties(targetPage);
+function layoutLibrary(current: GenerateRun): void {
+  migrateLooseIcons(current);
+  normalizeFilledProperties(current);
+  current.sections = indexSections(current.page);
 
   let y = GRID.originY;
   const orderedLabels = [
@@ -317,9 +373,7 @@ function layoutLibrary(targetPage: PageNode): void {
   ];
 
   for (const label of orderedLabels) {
-    const section = targetPage.children.find(
-      (node): node is SectionNode => node.type === 'SECTION' && node.name === label,
-    );
+    const section = current.sections.get(label);
     if (!section) {
       continue;
     }
@@ -330,6 +384,7 @@ function layoutLibrary(targetPage: PageNode): void {
 
     if (sets.length === 0) {
       section.remove();
+      current.sections.delete(label);
       continue;
     }
 

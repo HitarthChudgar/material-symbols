@@ -13,11 +13,7 @@
   "include": [
     "src/code.ts",
     "src/config.ts",
-    "src/extract.ts",
     "src/messages.ts",
-    "src/categories.ts",
-    "src/category-data.ts",
-    "src/tags.ts",
-    "src/tag-data.ts"
+    "src/categories.ts"
   ]
 }

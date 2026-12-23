@@ -10,7 +10,7 @@ import {
 } from './categories';
 import { CODEPOINTS_URL, FONT_URL, METADATA_URL, SITE_TAGS_FAMILY, SITE_TAGS_URL } from './config';
 import { createExtractor, parseCodepoints, type ExtractedIcon, type IconDefinition } from './extract';
-import type { PluginToUiMessage, UiToPluginMessage } from './messages';
+import type { DescriptionUpdate, PluginToUiMessage, UiToPluginMessage } from './messages';
 import { buildTagIndex, parseSiteTags } from './tags';
 import { validateExtractedGeometry } from './validate';
 
@@ -40,8 +40,26 @@ const statusEl = document.getElementById('status') as HTMLDivElement;
 
 type UiState = 'idle' | 'generating';
 type Mode = 'categories' | 'search';
+type Extractor = ReturnType<typeof createExtractor>;
+
+type SourceCache = {
+  fontBuffer: ArrayBuffer | null;
+  codepointsText: string | null;
+  metadataText: string | null | undefined;
+  siteTagsText: string | null | undefined;
+  icons: IconDefinition[] | null;
+  extractor: Extractor | null;
+};
+
+type PluginWaiter = {
+  types: Array<PluginToUiMessage['type']>;
+  resolve: (message: PluginToUiMessage) => void;
+  reject: (error: Error) => void;
+};
 
 const SEARCH_LIMIT = 200;
+const SEARCH_DEBOUNCE_MS = 100;
+const BATCH_SIZE = 40;
 const ICON_NAMES = Object.keys(FALLBACK_CATEGORY_BY_ICON).sort((a, b) => a.localeCompare(b));
 
 let uiState: UiState = 'idle';
@@ -49,12 +67,22 @@ let mode: Mode = 'categories';
 let busy = false;
 let cancelled = false;
 let lastProgressPost = 0;
+let searchTimer = 0;
 let selected = new Set(CATEGORY_IDS);
 let selectedIcons = new Set<string>();
 let searchQuery = '';
 let categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
 let tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
 let counts = countByCategory(categoryIndex);
+let pluginWaiters: PluginWaiter[] = [];
+const sourceCache: SourceCache = {
+  fontBuffer: null,
+  codepointsText: null,
+  metadataText: undefined,
+  siteTagsText: undefined,
+  icons: null,
+  extractor: null,
+};
 
 bindOverlayScroll(categoriesEl, categoriesThumb);
 bindOverlayScroll(resultsEl, resultsThumb);
@@ -83,6 +111,7 @@ selectNoneButton.onclick = () => {
 
 searchSelectAllButton.onclick = () => {
   if (busy) return;
+  flushSearchRender();
   for (const name of currentSearchResults()) {
     selectedIcons.add(name);
   }
@@ -100,7 +129,10 @@ searchClearButton.onclick = () => {
 searchInput.oninput = () => {
   searchQuery = searchInput.value;
   updateSearchClear();
-  renderSearchResults();
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    renderSearchResults();
+  }, SEARCH_DEBOUNCE_MS);
 };
 
 searchQueryClearButton.onclick = () => {
@@ -108,6 +140,7 @@ searchQueryClearButton.onclick = () => {
   searchInput.value = '';
   searchQuery = '';
   updateSearchClear();
+  window.clearTimeout(searchTimer);
   renderSearchResults();
   searchInput.focus();
 };
@@ -124,6 +157,7 @@ cancelButton.onclick = () => {
   cancelled = true;
   cancelButton.disabled = true;
   setStatus('Stopping…');
+  rejectPluginWaiters(new Error('cancelled'));
   post({ type: 'cancel-generate' });
 };
 
@@ -132,6 +166,8 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: PluginToUiMessage }>) 
   if (!message) {
     return;
   }
+
+  settlePluginWaiters(message);
 
   if (message.type === 'init') {
     if (message.selectedCategories && message.selectedCategories.length > 0) {
@@ -170,35 +206,22 @@ async function run(): Promise<void> {
   busy = true;
   cancelled = false;
   setUiState('generating');
-  setProgress('Downloading icons…', 0, 1);
+  setProgress(sourceCache.fontBuffer ? 'Getting icons ready…' : 'Downloading icons…', 0, 1);
 
   try {
-    const [fontBuffer, codepointsText, metadataText, siteTagsText] = await Promise.all([
-      downloadBuffer(FONT_URL),
-      downloadText(CODEPOINTS_URL),
-      downloadMetadata(),
-      downloadSiteTags(),
-    ]);
+    const ready = waitForPluginMessage(['generate-ready']);
+    post({ type: 'prepare-generate' });
+
+    const sources = await loadSources();
     throwIfCancelled();
     setProgress('Getting icons ready…', 1, 1);
 
-    const availableIcons = parseCodepoints(codepointsText);
+    const availableIcons = sources.icons;
     if (availableIcons.length === 0) {
       throw new Error("Couldn't load the icon list. Try again.");
     }
 
-    if (metadataText) {
-      const metadata = parseMetadata(metadataText);
-      categoryIndex = buildCategoryIndex(availableIcons, metadata);
-      counts = countByCategory(categoryIndex);
-      renderCategories();
-      renderSearchResults();
-      updateSummary();
-    }
-
-    if (siteTagsText) {
-      tagIndex = buildTagIndex(availableIcons, parseSiteTags(siteTagsText));
-    }
+    applyLiveIndexes(availableIcons, sources.metadataText, sources.siteTagsText);
 
     const icons = availableIcons
       .filter((icon) => isSelectedForGeneration(icon.name))
@@ -210,53 +233,54 @@ async function run(): Promise<void> {
       );
     }
 
-    const catalog: Record<string, string> = {};
-    for (const icon of availableIcons) {
-      catalog[icon.name] = categoryIndex.get(icon.name) ?? 'UI actions';
+    const prepared = await ready;
+    if (prepared.type !== 'generate-ready') {
+      throw new Error("The icon page isn't ready. Try again.");
+    }
+    const existingNames = new Set(prepared.existingNames);
+    throwIfCancelled();
+
+    post({ type: 'generate-start', total: icons.length });
+    await waitForPluginMessage(['progress']);
+    throwIfCancelled();
+
+    const missing = icons.filter((icon) => !existingNames.has(icon.name));
+    const existing = icons.filter((icon) => existingNames.has(icon.name));
+
+    for (let i = 0; i < existing.length; i += BATCH_SIZE) {
+      throwIfCancelled();
+      await sendImportBatch(existing.slice(i, i + BATCH_SIZE).map(descriptionUpdate));
     }
 
-    post({ type: 'generate-start', total: icons.length, catalog });
-    await waitForPluginSignal('progress');
-    throwIfCancelled();
+    if (missing.length > 0) {
+      setProgress('Checking the icons…', 1, 1);
+      const extractor = await getExtractor();
+      const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
 
-    setProgress('Checking the icons…', 1, 1);
-    const extractor = createExtractor(fontBuffer);
-    const iconsByName = new Map(availableIcons.map((icon) => [icon.name, icon]));
-
-    await validateExtractedGeometry((name) => {
-      const icon = iconsByName.get(name);
-      if (!icon) {
-        throw new Error("Couldn't check the icons. Try again.");
-      }
-      const extracted = extractor.extract(
-        icon,
-        categoryIndex.get(name) ?? 'UI actions',
-        iconDescription(name),
-      );
-      return {
-        regularPath: extracted.regularPath,
-        filledPath: extracted.filledPath,
-      };
-    }, (message) => setProgress(message, 1, 1));
-    throwIfCancelled();
-
-    const extractedIcons: ExtractedIcon[] = [];
-    for (let i = 0; i < icons.length; i += 1) {
+      await validateExtractedGeometry((name) => {
+        const icon = iconsByName.get(name);
+        if (!icon) {
+          throw new Error("Couldn't check the icons. Try again.");
+        }
+        const extracted = extractor.extract(
+          icon,
+          categoryIndex.get(name) ?? 'UI actions',
+          iconDescription(name),
+        );
+        return {
+          regularPath: extracted.regularPath,
+          filledPath: extracted.filledPath,
+        };
+      }, (message) => setProgress(message, 1, 1));
       throwIfCancelled();
-      extractedIcons.push(extractIcon(extractor, icons[i]));
-      if (i % 40 === 0 || i === icons.length - 1) {
-        setProgress('Drawing icons…', i + 1, icons.length);
+
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+        throwIfCancelled();
+        const batch = missing.slice(i, i + BATCH_SIZE).map((icon) => extractIcon(extractor, icon));
+        setProgress('Drawing icons…', Math.min(i + batch.length, missing.length), missing.length);
+        await sendImportBatch(batch);
         await yieldToUi();
       }
-    }
-
-    const batchSize = 40;
-    for (let i = 0; i < extractedIcons.length; i += batchSize) {
-      throwIfCancelled();
-      const batch = extractedIcons.slice(i, i + batchSize);
-      const done = waitForPluginSignal('batch-done');
-      post({ type: 'import-batch', icons: batch });
-      await done;
     }
 
     post({ type: 'import-complete' });
@@ -273,10 +297,86 @@ async function run(): Promise<void> {
   }
 }
 
-function extractIcon(
-  extractor: ReturnType<typeof createExtractor>,
-  icon: IconDefinition,
-): ExtractedIcon {
+async function loadSources(): Promise<{
+  icons: IconDefinition[];
+  metadataText: string | null;
+  siteTagsText: string | null;
+}> {
+  const [codepointsText, metadataText, siteTagsText] = await Promise.all([
+    sourceCache.codepointsText ?? downloadText(CODEPOINTS_URL),
+    sourceCache.metadataText !== undefined ? sourceCache.metadataText : downloadMetadata(),
+    sourceCache.siteTagsText !== undefined ? sourceCache.siteTagsText : downloadSiteTags(),
+  ]);
+
+  sourceCache.codepointsText = codepointsText;
+  sourceCache.metadataText = metadataText;
+  sourceCache.siteTagsText = siteTagsText;
+
+  if (!sourceCache.icons) {
+    sourceCache.icons = parseCodepoints(codepointsText);
+  }
+
+  return {
+    icons: sourceCache.icons,
+    metadataText,
+    siteTagsText,
+  };
+}
+
+async function getExtractor(): Promise<Extractor> {
+  if (sourceCache.extractor) {
+    return sourceCache.extractor;
+  }
+  if (!sourceCache.fontBuffer) {
+    setProgress('Downloading icons…', 0, 1);
+    sourceCache.fontBuffer = await downloadBuffer(FONT_URL);
+  }
+  sourceCache.extractor = createExtractor(sourceCache.fontBuffer);
+  return sourceCache.extractor;
+}
+
+function applyLiveIndexes(
+  availableIcons: IconDefinition[],
+  metadataText: string | null,
+  siteTagsText: string | null,
+): void {
+  let listsChanged = false;
+
+  if (metadataText) {
+    const metadata = parseMetadata(metadataText);
+    categoryIndex = buildCategoryIndex(availableIcons, metadata);
+    counts = countByCategory(categoryIndex);
+    listsChanged = true;
+  }
+
+  if (siteTagsText) {
+    tagIndex = buildTagIndex(availableIcons, parseSiteTags(siteTagsText));
+  }
+
+  if (listsChanged) {
+    renderCategories();
+    renderSearchResults();
+    updateSummary();
+  }
+}
+
+async function sendImportBatch(icons: Array<ExtractedIcon | DescriptionUpdate>): Promise<void> {
+  if (icons.length === 0) {
+    return;
+  }
+  const done = waitForPluginMessage(['batch-done']);
+  post({ type: 'import-batch', icons });
+  await done;
+}
+
+function descriptionUpdate(icon: IconDefinition): DescriptionUpdate {
+  return {
+    name: icon.name,
+    description: iconDescription(icon.name),
+  };
+}
+
+function extractIcon(extractor: Extractor, icon: IconDefinition): ExtractedIcon {
   return extractor.extract(
     icon,
     categoryIndex.get(icon.name) ?? 'UI actions',
@@ -420,6 +520,11 @@ function emptyState(title: string, hint: string): HTMLDivElement {
   return empty;
 }
 
+function flushSearchRender(): void {
+  window.clearTimeout(searchTimer);
+  renderSearchResults();
+}
+
 function currentSearchResults(): string[] {
   return rankedSearchResults().slice(0, SEARCH_LIMIT);
 }
@@ -512,29 +617,42 @@ function persistSelection(): void {
   post({ type: 'settings', categories: [...selected], mode });
 }
 
-function waitForPluginSignal(type: PluginToUiMessage['type']): Promise<void> {
+function waitForPluginMessage(types: Array<PluginToUiMessage['type']>): Promise<PluginToUiMessage> {
   return new Promise((resolve, reject) => {
-    const handler = (event: MessageEvent<{ pluginMessage?: PluginToUiMessage }>) => {
-      const message = event.data.pluginMessage;
-      if (!message) {
-        return;
-      }
-      if (cancelled || message.type === 'cancelled') {
-        window.removeEventListener('message', handler);
-        reject(new Error('cancelled'));
-        return;
-      }
-      if (message.type === type) {
-        window.removeEventListener('message', handler);
-        resolve();
-      }
-      if (message.type === 'error') {
-        window.removeEventListener('message', handler);
-        reject(new Error(message.message));
-      }
-    };
-    window.addEventListener('message', handler);
+    pluginWaiters.push({ types, resolve, reject });
   });
+}
+
+function settlePluginWaiters(message: PluginToUiMessage): void {
+  if (pluginWaiters.length === 0) {
+    return;
+  }
+
+  const remaining: PluginWaiter[] = [];
+  for (const waiter of pluginWaiters) {
+    if (cancelled || message.type === 'cancelled') {
+      waiter.reject(new Error('cancelled'));
+      continue;
+    }
+    if (message.type === 'error') {
+      waiter.reject(new Error(message.message));
+      continue;
+    }
+    if (waiter.types.includes(message.type)) {
+      waiter.resolve(message);
+      continue;
+    }
+    remaining.push(waiter);
+  }
+  pluginWaiters = remaining;
+}
+
+function rejectPluginWaiters(error: Error): void {
+  const waiters = pluginWaiters;
+  pluginWaiters = [];
+  for (const waiter of waiters) {
+    waiter.reject(error);
+  }
 }
 
 async function downloadBuffer(url: string): Promise<ArrayBuffer> {
@@ -645,10 +763,17 @@ function setUiState(state: UiState): void {
   if (state !== 'generating') {
     progressBar.style.width = '0';
   }
-  renderMode();
+  setListsDisabled(generating);
   updateSummary();
   if (state === 'idle') {
     clearStatus();
+  }
+}
+
+function setListsDisabled(disabled: boolean): void {
+  const inputs = document.querySelectorAll<HTMLInputElement>('.row input');
+  for (let i = 0; i < inputs.length; i += 1) {
+    inputs[i].disabled = disabled;
   }
 }
 
@@ -685,6 +810,7 @@ function clearStatus(): void {
 
 function finishRun(state: UiState): void {
   cancelled = false;
+  rejectPluginWaiters(new Error('cancelled'));
   setUiState(state);
 }
 

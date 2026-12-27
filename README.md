@@ -2,7 +2,7 @@
 
 A Figma plugin that adds Google’s Material Symbols to your file as real vector icons.
 
-Each icon is Rounded and comes with a filled switch. Size, weight, and grade start at 24 px, 400, and −25. You can change those three, or reset them, then generate. You can drop in whole categories, or search for a few names.
+Each icon is Rounded and comes with a filled switch. Size, weight, and grade start at 24 px, 400, and −25. You can change those three, or reset them, then generate. You can drop in whole categories, search for a few names, or paste a comma-separated list. Search shows a preview of each icon.
 
 The built plugin files are already here, so you can import it as-is.
 
@@ -11,7 +11,7 @@ The built plugin files are already here, so you can import it as-is.
 1. In Figma, open **Plugins → Development → Import plugin from manifest…**
 2. Choose `manifest.json` in this folder.
 3. Run **Material Symbols**.
-4. Pick categories, or switch to **Search**, then click **Generate**.
+4. Pick categories, or switch to **Search**, then click **Generate**. In Search you can also paste names separated by commas, like `home, search, settings`.
 
 The plugin makes a page called **Material Symbols Rounded**. Icons sit in sections that match Google’s categories. Each icon’s description is the same keyword line Google shows on the Material Symbols site. Icons with no description there are left blank. Run it again and it skips icons that are already on that page, and refreshes those descriptions.
 

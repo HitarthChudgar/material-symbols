@@ -85,6 +85,8 @@ let selected = new Set(CATEGORY_IDS);
 let selectedIcons = new Set<string>();
 let searchQuery = '';
 let currentStyle: IconStyle = { ...DEFAULT_ICON_STYLE };
+let previewFontReady = false;
+let previewFontPromise: Promise<void> | null = null;
 let categoryIndex = new Map(Object.entries(FALLBACK_CATEGORY_BY_ICON));
 let tagIndex = new Map(Object.entries(FALLBACK_TAGS_BY_ICON));
 let counts = countByCategory(categoryIndex);
@@ -128,6 +130,7 @@ selectNoneButton.onclick = () => {
 searchSelectAllButton.onclick = () => {
   if (busy) return;
   flushSearchRender();
+  applyCommaSelection();
   for (const name of currentSearchResults()) {
     selectedIcons.add(name);
   }
@@ -147,7 +150,9 @@ searchInput.oninput = () => {
   updateSearchClear();
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(() => {
+    applyCommaSelection();
     renderSearchResults();
+    updateSummary();
   }, SEARCH_DEBOUNCE_MS);
 };
 
@@ -377,6 +382,46 @@ function syncStyleControls(): void {
   styleWeightSelect.value = String(currentStyle.weight);
   styleGradeSelect.value = String(currentStyle.grade);
   styleResetButton.disabled = busy || isDefaultStyle(currentStyle);
+  updatePreviewStyle();
+}
+
+function updatePreviewStyle(): void {
+  const root = document.documentElement;
+  root.style.setProperty('--preview-wght', String(currentStyle.weight));
+  root.style.setProperty('--preview-grad', String(currentStyle.grade));
+  root.style.setProperty('--preview-opsz', String(currentStyle.size));
+}
+
+async function ensurePreviewFont(): Promise<void> {
+  if (previewFontReady) {
+    return;
+  }
+  if (!previewFontPromise) {
+    previewFontPromise = loadPreviewFont();
+  }
+  await previewFontPromise;
+}
+
+async function loadPreviewFont(): Promise<void> {
+  try {
+    if (!sourceCache.fontBuffer) {
+      const response = await fetch(FONT_URL);
+      if (!response.ok) {
+        throw new Error('font');
+      }
+      sourceCache.fontBuffer = await response.arrayBuffer();
+    }
+    const blob = new Blob([sourceCache.fontBuffer], { type: 'font/ttf' });
+    const fontUrl = URL.createObjectURL(blob);
+    const style = document.createElement('style');
+    style.textContent = `@font-face{font-family:"Material Symbols Rounded";src:url(${fontUrl});font-weight:100 700;font-style:normal;}`;
+    document.head.appendChild(style);
+    await document.fonts.load('24px "Material Symbols Rounded"');
+    previewFontReady = true;
+    document.documentElement.classList.add('preview-font-ready');
+  } catch {
+    previewFontPromise = null;
+  }
 }
 
 function applyLiveIndexes(
@@ -442,6 +487,7 @@ function setMode(next: Mode): void {
   updateSummary();
   if (mode === 'search') {
     searchInput.focus();
+    void ensurePreviewFont();
   }
 }
 
@@ -457,6 +503,9 @@ function renderMode(): void {
   updateSearchClear();
   renderCategories();
   renderSearchResults();
+  if (searchMode) {
+    void ensurePreviewFont();
+  }
 }
 
 function renderCategories(): void {
@@ -487,18 +536,24 @@ function renderCategories(): void {
 function renderSearchResults(): void {
   const scrollTop = resultsEl.scrollTop;
   resultsEl.replaceChildren();
+  const nameList = parseIconNameList(searchQuery);
+  if (nameList) {
+    renderNameListResults(nameList, scrollTop);
+    return;
+  }
+
   const query = normalizeQuery(searchQuery);
   if (!query) {
     const selectedNames = [...selectedIcons].sort((a, b) => a.localeCompare(b));
     if (selectedNames.length === 0) {
       searchTitle.textContent = 'Results';
-      resultsEl.appendChild(emptyState('Find an icon', 'Try home'));
+      resultsEl.appendChild(emptyState('Find an icon', 'Try home, search'));
       updateOverlayScroll(resultsEl, resultsThumb);
       return;
     }
     searchTitle.textContent =
       selectedNames.length === 1 ? '1 selected' : `${selectedNames.length} selected`;
-    appendSearchRows(selectedNames);
+    appendSearchCards(selectedNames);
     resultsEl.scrollTop = scrollTop;
     updateOverlayScroll(resultsEl, resultsThumb);
     return;
@@ -515,18 +570,45 @@ function renderSearchResults(): void {
     return;
   }
 
-  appendSearchRows(matches);
+  appendSearchCards(matches);
   resultsEl.scrollTop = scrollTop;
   updateOverlayScroll(resultsEl, resultsThumb);
 }
 
-function appendSearchRows(names: string[]): void {
+function renderNameListResults(
+  nameList: { matched: string[]; unmatched: string[] },
+  scrollTop: number,
+): void {
+  if (nameList.matched.length === 0) {
+    searchTitle.textContent = nameList.unmatched.length > 0 ? 'No matches' : 'Results';
+    resultsEl.appendChild(
+      emptyState(
+        'No icons found',
+        nameList.unmatched.length > 0 ? `No icon named ${nameList.unmatched[0]}` : 'Try home, search',
+      ),
+    );
+    updateOverlayScroll(resultsEl, resultsThumb);
+    return;
+  }
+
+  const selectedCount = nameList.matched.filter((name) => selectedIcons.has(name)).length;
+  const selectedLabel = selectedCount === 1 ? '1 selected' : `${selectedCount} selected`;
+  searchTitle.textContent =
+    nameList.unmatched.length === 0
+      ? selectedLabel
+      : `${selectedLabel} · ${nameList.unmatched.length} not found`;
+  appendSearchCards(nameList.matched);
+  resultsEl.scrollTop = scrollTop;
+  updateOverlayScroll(resultsEl, resultsThumb);
+}
+
+function appendSearchCards(names: string[]): void {
   const showingSelected = normalizeQuery(searchQuery).length === 0;
+  const showingNameList = parseIconNameList(searchQuery) !== null;
   for (const name of names) {
     resultsEl.appendChild(
-      createCheckRow({
+      createSearchCard({
         name,
-        count: displayCategory(categoryIndex.get(name) ?? 'UI actions'),
         checked: selectedIcons.has(name),
         onChange: (checked) => {
           if (checked) {
@@ -535,13 +617,39 @@ function appendSearchRows(names: string[]): void {
             selectedIcons.delete(name);
           }
           updateSummary();
-          if (showingSelected) {
+          if (showingSelected || showingNameList) {
             renderSearchResults();
           }
         },
       }),
     );
   }
+}
+
+function createSearchCard(options: {
+  name: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}): HTMLLabelElement {
+  const card = document.createElement('label');
+  card.className = 'card';
+  card.title = options.name;
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = options.checked;
+  input.disabled = busy;
+  input.onchange = () => {
+    if (busy) return;
+    options.onChange(input.checked);
+  };
+  card.innerHTML = [
+    '',
+    '<span class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12 5 5L20 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>',
+    `<span class="icon-preview" aria-hidden="true">${escapeHtml(options.name)}</span>`,
+    `<span class="card-name">${escapeHtml(options.name)}</span>`,
+  ].join('');
+  card.prepend(input);
+  return card;
 }
 
 function createCheckRow(options: {
@@ -583,11 +691,85 @@ function emptyState(title: string, hint: string): HTMLDivElement {
 
 function flushSearchRender(): void {
   window.clearTimeout(searchTimer);
+  applyCommaSelection();
   renderSearchResults();
 }
 
 function currentSearchResults(): string[] {
+  const nameList = parseIconNameList(searchQuery);
+  if (nameList) {
+    return nameList.matched;
+  }
   return rankedSearchResults().slice(0, SEARCH_LIMIT);
+}
+
+function applyCommaSelection(): void {
+  const nameList = parseIconNameList(searchQuery);
+  if (!nameList) {
+    return;
+  }
+  for (const name of nameList.matched) {
+    selectedIcons.add(name);
+  }
+}
+
+function parseIconNameList(value: string): { matched: string[]; unmatched: string[] } | null {
+  if (!/[,]|\n/.test(value)) {
+    return null;
+  }
+
+  const tokens = value.split(/[,\n]+/);
+  const endsWithSeparator = /[,\n]\s*$/.test(value);
+  const matched: string[] = [];
+  const unmatched: string[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]?.trim() ?? '';
+    if (!token) {
+      continue;
+    }
+    const resolved = resolveIconName(token);
+    const isLast = i === tokens.length - 1;
+    if (!resolved && isLast && !endsWithSeparator && isIconPrefix(token)) {
+      continue;
+    }
+    if (!resolved) {
+      if (!seen.has(token.toLowerCase())) {
+        unmatched.push(token);
+        seen.add(token.toLowerCase());
+      }
+      continue;
+    }
+    if (!seen.has(resolved)) {
+      matched.push(resolved);
+      seen.add(resolved);
+    }
+  }
+
+  return { matched, unmatched };
+}
+
+function resolveIconName(token: string): string | null {
+  const normalized = iconToken(token);
+  return categoryIndex.has(normalized) ? normalized : null;
+}
+
+function isIconPrefix(token: string): boolean {
+  const normalized = iconToken(token);
+  if (!normalized) {
+    return false;
+  }
+  for (const name of categoryIndex.keys()) {
+    if (name.startsWith(normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function iconToken(token: string): string {
+  return token.trim().toLowerCase().replace(/[\s-]+/g, '_');
 }
 
 function rankedSearchResults(): string[] {
@@ -829,7 +1011,7 @@ function setUiState(state: UiState): void {
 }
 
 function setListsDisabled(disabled: boolean): void {
-  const inputs = document.querySelectorAll<HTMLInputElement>('.row input');
+  const inputs = document.querySelectorAll<HTMLInputElement>('.row input, .card input');
   for (let i = 0; i < inputs.length; i += 1) {
     inputs[i].disabled = disabled;
   }

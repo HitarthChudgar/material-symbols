@@ -7,6 +7,9 @@
         --radius-sm: 8px;
         --radius-md: 11px;
         --ease-out: cubic-bezier(0.2, 0, 0, 1);
+        --preview-wght: 400;
+        --preview-grad: -25;
+        --preview-opsz: 24;
         --brand: var(--figma-color-bg-brand, #0c8ce9);
         --brand-hover: var(--figma-color-bg-brand-hover, #0a7ad4);
         --brand-pressed: var(--figma-color-bg-brand-pressed, #0070cc);
@@ -132,6 +135,115 @@
         align-items: center;
         justify-content: center;
         padding: 12px;
+      }
+
+      .list.cards {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-content: start;
+        gap: 6px;
+      }
+
+      .list.cards:has(> .empty) {
+        display: flex;
+      }
+
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        min-height: 72px;
+        padding: 10px 6px 8px;
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--border);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .card input {
+        appearance: none;
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+
+      .card input:disabled {
+        cursor: default;
+      }
+
+      .card .check {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        left: auto;
+        width: 14px;
+        height: 14px;
+        flex-basis: 14px;
+      }
+
+      .card input:checked + .check {
+        border-color: var(--brand);
+        background: var(--brand);
+      }
+
+      .card input:checked + .check svg {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      .card:has(input:checked) {
+        background: var(--bg-selected);
+        box-shadow: inset 0 0 0 1px var(--brand);
+      }
+
+      .icon-preview {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        margin-top: 4px;
+        color: var(--icon);
+        font-family: "Material Symbols Rounded", sans-serif;
+        font-size: 24px;
+        font-weight: 400;
+        font-style: normal;
+        line-height: 1;
+        letter-spacing: normal;
+        text-transform: none;
+        white-space: nowrap;
+        word-wrap: normal;
+        direction: ltr;
+        font-variation-settings: "FILL" 0, "wght" var(--preview-wght), "GRAD" var(--preview-grad), "opsz" var(--preview-opsz);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .preview-font-ready .icon-preview {
+        opacity: 1;
+      }
+
+      .card-name {
+        width: 100%;
+        overflow: hidden;
+        color: var(--text);
+        font-size: 10px;
+        line-height: 13px;
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+
+      .card:has(input:disabled) {
+        opacity: 0.5;
+        cursor: default;
       }
 
       .empty {
@@ -494,12 +606,20 @@
         background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
       }
 
+      .card:has(input:focus-visible):not(:has(input:disabled)) {
+        box-shadow: inset 0 0 0 1px var(--brand);
+      }
+
       .row:has(input:focus-visible):not(:has(input:disabled)) input:checked + .check {
         background: var(--brand-hover);
         border-color: var(--brand-hover);
       }
 
       .row:active:not(:has(input:disabled)) {
+        background: var(--bg-pressed);
+      }
+
+      .card:active:not(:has(input:disabled)) {
         background: var(--bg-pressed);
       }
 
@@ -510,6 +630,14 @@
       @media (hover: hover) {
         .row:hover:not(:has(input:disabled)) {
           background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
+        }
+
+        .card:hover:not(:has(input:disabled)) {
+          background: var(--bg-hover);
+        }
+
+        .card:hover:not(:has(input:disabled)):has(input:checked) {
+          background: var(--bg-selected);
         }
 
         .row:hover:not(:has(input:disabled)) input:checked + .check {
@@ -540,6 +668,7 @@
 
       @media (prefers-reduced-motion: no-preference) {
         .row,
+        .card,
         button,
         .check,
         .check svg,
@@ -583,7 +712,7 @@
       </div>
 
       <div class="search-wrap" id="search-wrap" hidden>
-        <input class="search" id="search" type="text" placeholder="Search icons" autocomplete="off" spellcheck="false" />
+        <input class="search" id="search" type="text" placeholder="Search or paste names" autocomplete="off" spellcheck="false" />
         <button type="button" class="search-clear" id="search-query-clear" aria-label="Clear search" hidden>
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -602,7 +731,7 @@
         <div class="scroll-thumb" id="categories-thumb" hidden></div>
       </div>
       <div class="list-wrap" id="results-wrap" hidden>
-        <div class="list" id="results" role="group" aria-label="Search results"></div>
+        <div class="list cards" id="results" role="group" aria-label="Search results"></div>
         <div class="scroll-thumb" id="results-thumb" hidden></div>
       </div>
 

@@ -34,9 +34,7 @@ const resultsThumb = document.getElementById('results-thumb') as HTMLDivElement;
 const generateButton = document.getElementById('generate') as HTMLButtonElement;
 const cancelButton = document.getElementById('cancel') as HTMLButtonElement;
 const selectAllButton = document.getElementById('select-all') as HTMLButtonElement;
-const selectNoneButton = document.getElementById('select-none') as HTMLButtonElement;
 const searchSelectAllButton = document.getElementById('search-select-all') as HTMLButtonElement;
-const searchClearButton = document.getElementById('search-clear') as HTMLButtonElement;
 const categoryHead = document.getElementById('category-head') as HTMLDivElement;
 const searchHead = document.getElementById('search-head') as HTMLDivElement;
 const searchTitle = document.getElementById('search-title') as HTMLDivElement;
@@ -113,15 +111,7 @@ modeSearchButton.onclick = () => setMode('search');
 
 selectAllButton.onclick = () => {
   if (busy) return;
-  selected = new Set(CATEGORY_IDS);
-  persistSelection();
-  renderCategories();
-  updateSummary();
-};
-
-selectNoneButton.onclick = () => {
-  if (busy) return;
-  selected = new Set();
+  selected = categoriesAllSelected() ? new Set() : new Set(CATEGORY_IDS);
   persistSelection();
   renderCategories();
   updateSummary();
@@ -130,16 +120,13 @@ selectNoneButton.onclick = () => {
 searchSelectAllButton.onclick = () => {
   if (busy) return;
   flushSearchRender();
-  for (const name of currentSearchResults()) {
-    selectedIcons.add(name);
+  if (searchResultsAllSelected()) {
+    selectedIcons = new Set();
+  } else {
+    for (const name of currentSearchResults()) {
+      selectedIcons.add(name);
+    }
   }
-  renderSearchResults();
-  updateSummary();
-};
-
-searchClearButton.onclick = () => {
-  if (busy) return;
-  selectedIcons = new Set();
   renderSearchResults();
   updateSummary();
 };
@@ -161,6 +148,7 @@ searchQueryClearButton.onclick = () => {
   updateSearchClear();
   window.clearTimeout(searchTimer);
   renderSearchResults();
+  updateSummary();
   searchInput.focus();
 };
 
@@ -696,7 +684,32 @@ function currentSearchResults(): string[] {
   if (nameList) {
     return nameList.matched;
   }
+  if (!normalizeQuery(searchQuery)) {
+    return [...selectedIcons].sort((a, b) => a.localeCompare(b));
+  }
   return rankedSearchResults().slice(0, SEARCH_LIMIT);
+}
+
+function categoriesAllSelected(): boolean {
+  return selected.size === CATEGORY_IDS.length;
+}
+
+function searchResultsAllSelected(): boolean {
+  const names = currentSearchResults();
+  return names.length > 0 && names.every((name) => selectedIcons.has(name));
+}
+
+function updateSelectToggles(): void {
+  const categoriesClear = categoriesAllSelected();
+  selectAllButton.textContent = categoriesClear ? 'Clear' : 'Select all';
+  selectAllButton.setAttribute('aria-pressed', categoriesClear ? 'true' : 'false');
+
+  const searchClear = searchResultsAllSelected();
+  searchSelectAllButton.textContent = searchClear ? 'Clear' : 'Select all';
+  searchSelectAllButton.setAttribute('aria-pressed', searchClear ? 'true' : 'false');
+  if (!busy) {
+    searchSelectAllButton.disabled = currentSearchResults().length === 0;
+  }
 }
 
 function parseIconNameList(value: string): { matched: string[]; unmatched: string[] } | null {
@@ -829,6 +842,7 @@ function updateSummary(): void {
     generateButton.disabled = icons === 0;
     generateButton.textContent = generateLabel(icons);
   }
+  updateSelectToggles();
 }
 
 function selectedIconCount(): number {
@@ -975,9 +989,7 @@ function setUiState(state: UiState): void {
   busy = state === 'generating';
   const generating = state === 'generating';
   selectAllButton.disabled = generating;
-  selectNoneButton.disabled = generating;
   searchSelectAllButton.disabled = generating;
-  searchClearButton.disabled = generating;
   modeCategoriesButton.disabled = generating;
   modeSearchButton.disabled = generating;
   searchInput.disabled = generating;

@@ -708,8 +708,7 @@
 
       <div class="section-head" id="category-head">
         <div class="section-title">Categories</div>
-        <button type="button" class="text-button" id="select-all">Select all</button>
-        <button type="button" class="text-button" id="select-none">Clear</button>
+        <button type="button" class="text-button" id="select-all">Clear</button>
       </div>
 
       <div class="search-wrap" id="search-wrap" hidden>
@@ -724,7 +723,6 @@
       <div class="section-head" id="search-head" hidden>
         <div class="section-title" id="search-title">Results</div>
         <button type="button" class="text-button" id="search-select-all">Select all</button>
-        <button type="button" class="text-button" id="search-clear">Clear</button>
       </div>
 
       <div class="list-wrap" id="categories-wrap">
@@ -47046,9 +47044,7 @@
   var generateButton = document.getElementById("generate");
   var cancelButton = document.getElementById("cancel");
   var selectAllButton = document.getElementById("select-all");
-  var selectNoneButton = document.getElementById("select-none");
   var searchSelectAllButton = document.getElementById("search-select-all");
-  var searchClearButton = document.getElementById("search-clear");
   var categoryHead = document.getElementById("category-head");
   var searchHead = document.getElementById("search-head");
   var searchTitle = document.getElementById("search-title");
@@ -47100,14 +47096,7 @@
   modeSearchButton.onclick = () => setMode("search");
   selectAllButton.onclick = () => {
     if (busy) return;
-    selected = new Set(CATEGORY_IDS);
-    persistSelection();
-    renderCategories();
-    updateSummary();
-  };
-  selectNoneButton.onclick = () => {
-    if (busy) return;
-    selected = /* @__PURE__ */ new Set();
+    selected = categoriesAllSelected() ? /* @__PURE__ */ new Set() : new Set(CATEGORY_IDS);
     persistSelection();
     renderCategories();
     updateSummary();
@@ -47115,15 +47104,13 @@
   searchSelectAllButton.onclick = () => {
     if (busy) return;
     flushSearchRender();
-    for (const name of currentSearchResults()) {
-      selectedIcons.add(name);
+    if (searchResultsAllSelected()) {
+      selectedIcons = /* @__PURE__ */ new Set();
+    } else {
+      for (const name of currentSearchResults()) {
+        selectedIcons.add(name);
+      }
     }
-    renderSearchResults();
-    updateSummary();
-  };
-  searchClearButton.onclick = () => {
-    if (busy) return;
-    selectedIcons = /* @__PURE__ */ new Set();
     renderSearchResults();
     updateSummary();
   };
@@ -47143,6 +47130,7 @@
     updateSearchClear();
     window.clearTimeout(searchTimer);
     renderSearchResults();
+    updateSummary();
     searchInput.focus();
   };
   styleSizeSelect.onchange = () => updateStyleFromControls();
@@ -47593,7 +47581,28 @@
     if (nameList) {
       return nameList.matched;
     }
+    if (!normalizeQuery(searchQuery)) {
+      return [...selectedIcons].sort((a, b) => a.localeCompare(b));
+    }
     return rankedSearchResults().slice(0, SEARCH_LIMIT);
+  }
+  function categoriesAllSelected() {
+    return selected.size === CATEGORY_IDS.length;
+  }
+  function searchResultsAllSelected() {
+    const names = currentSearchResults();
+    return names.length > 0 && names.every((name) => selectedIcons.has(name));
+  }
+  function updateSelectToggles() {
+    const categoriesClear = categoriesAllSelected();
+    selectAllButton.textContent = categoriesClear ? "Clear" : "Select all";
+    selectAllButton.setAttribute("aria-pressed", categoriesClear ? "true" : "false");
+    const searchClear = searchResultsAllSelected();
+    searchSelectAllButton.textContent = searchClear ? "Clear" : "Select all";
+    searchSelectAllButton.setAttribute("aria-pressed", searchClear ? "true" : "false");
+    if (!busy) {
+      searchSelectAllButton.disabled = currentSearchResults().length === 0;
+    }
   }
   function parseIconNameList(value) {
     if (!/[,]|\n/.test(value)) {
@@ -47709,6 +47718,7 @@
       generateButton.disabled = icons === 0;
       generateButton.textContent = generateLabel(icons);
     }
+    updateSelectToggles();
   }
   function selectedIconCount() {
     if (mode === "search") {
@@ -47840,9 +47850,7 @@
     busy = state === "generating";
     const generating = state === "generating";
     selectAllButton.disabled = generating;
-    selectNoneButton.disabled = generating;
     searchSelectAllButton.disabled = generating;
-    searchClearButton.disabled = generating;
     modeCategoriesButton.disabled = generating;
     modeSearchButton.disabled = generating;
     searchInput.disabled = generating;

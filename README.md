@@ -11,7 +11,7 @@ The built plugin files are already here, so you can import it as-is.
 1. In Figma, open **Plugins → Development → Import plugin from manifest…**
 2. Choose `manifest.json` in this folder.
 3. Run **Material Symbols**.
-4. Pick categories, or switch to **Search**, then click **Generate**. In Search you can also paste names separated by commas, like `home, search, settings`.
+4. Pick categories, or switch to **Search**, then click **Generate**. In Search you can also paste names separated by commas, like `home, search, settings`, then select the ones you want.
 
 The plugin makes a page called **Material Symbols Rounded**. Icons sit in sections that match Google’s categories. Each icon’s description is the same keyword line Google shows on the Material Symbols site. Icons with no description there are left blank. Run it again and it skips icons that are already on that page, and refreshes those descriptions.
 

@@ -130,7 +130,6 @@ selectNoneButton.onclick = () => {
 searchSelectAllButton.onclick = () => {
   if (busy) return;
   flushSearchRender();
-  applyCommaSelection();
   for (const name of currentSearchResults()) {
     selectedIcons.add(name);
   }
@@ -150,7 +149,6 @@ searchInput.oninput = () => {
   updateSearchClear();
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(() => {
-    applyCommaSelection();
     renderSearchResults();
     updateSummary();
   }, SEARCH_DEBOUNCE_MS);
@@ -591,12 +589,11 @@ function renderNameListResults(
     return;
   }
 
-  const selectedCount = nameList.matched.filter((name) => selectedIcons.has(name)).length;
-  const selectedLabel = selectedCount === 1 ? '1 selected' : `${selectedCount} selected`;
+  const resultLabel = nameList.matched.length === 1 ? '1 result' : `${nameList.matched.length} results`;
   searchTitle.textContent =
     nameList.unmatched.length === 0
-      ? selectedLabel
-      : `${selectedLabel} · ${nameList.unmatched.length} not found`;
+      ? resultLabel
+      : `${resultLabel} · ${nameList.unmatched.length} not found`;
   appendSearchCards(nameList.matched);
   resultsEl.scrollTop = scrollTop;
   updateOverlayScroll(resultsEl, resultsThumb);
@@ -691,7 +688,6 @@ function emptyState(title: string, hint: string): HTMLDivElement {
 
 function flushSearchRender(): void {
   window.clearTimeout(searchTimer);
-  applyCommaSelection();
   renderSearchResults();
 }
 
@@ -701,16 +697,6 @@ function currentSearchResults(): string[] {
     return nameList.matched;
   }
   return rankedSearchResults().slice(0, SEARCH_LIMIT);
-}
-
-function applyCommaSelection(): void {
-  const nameList = parseIconNameList(searchQuery);
-  if (!nameList) {
-    return;
-  }
-  for (const name of nameList.matched) {
-    selectedIcons.add(name);
-  }
 }
 
 function parseIconNameList(value: string): { matched: string[]; unmatched: string[] } | null {

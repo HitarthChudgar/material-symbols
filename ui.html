@@ -118,10 +118,11 @@
         top: 50%;
         right: 6px;
         width: 16px;
+        height: 16px;
         min-height: 16px;
+        margin-top: -8px;
         padding: 0;
         border-radius: 50%;
-        transform: translateY(-50%);
         color: var(--text-secondary);
       }
 
@@ -47114,7 +47115,6 @@
   searchSelectAllButton.onclick = () => {
     if (busy) return;
     flushSearchRender();
-    applyCommaSelection();
     for (const name of currentSearchResults()) {
       selectedIcons.add(name);
     }
@@ -47132,7 +47132,6 @@
     updateSearchClear();
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
-      applyCommaSelection();
       renderSearchResults();
       updateSummary();
     }, SEARCH_DEBOUNCE_MS);
@@ -47505,9 +47504,8 @@
       updateOverlayScroll(resultsEl, resultsThumb);
       return;
     }
-    const selectedCount = nameList.matched.filter((name) => selectedIcons.has(name)).length;
-    const selectedLabel = selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
-    searchTitle.textContent = nameList.unmatched.length === 0 ? selectedLabel : `${selectedLabel} \xB7 ${nameList.unmatched.length} not found`;
+    const resultLabel = nameList.matched.length === 1 ? "1 result" : `${nameList.matched.length} results`;
+    searchTitle.textContent = nameList.unmatched.length === 0 ? resultLabel : `${resultLabel} \xB7 ${nameList.unmatched.length} not found`;
     appendSearchCards(nameList.matched);
     resultsEl.scrollTop = scrollTop;
     updateOverlayScroll(resultsEl, resultsThumb);
@@ -47588,7 +47586,6 @@
   }
   function flushSearchRender() {
     window.clearTimeout(searchTimer);
-    applyCommaSelection();
     renderSearchResults();
   }
   function currentSearchResults() {
@@ -47597,15 +47594,6 @@
       return nameList.matched;
     }
     return rankedSearchResults().slice(0, SEARCH_LIMIT);
-  }
-  function applyCommaSelection() {
-    const nameList = parseIconNameList(searchQuery);
-    if (!nameList) {
-      return;
-    }
-    for (const name of nameList.matched) {
-      selectedIcons.add(name);
-    }
   }
   function parseIconNameList(value) {
     if (!/[,]|\n/.test(value)) {
